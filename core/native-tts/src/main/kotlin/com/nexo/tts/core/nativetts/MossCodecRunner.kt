@@ -140,7 +140,7 @@ class MossCodecRunner(
    * Decodes streaming groups incrementally using [decodeStepSession], maintaining state across
    * calls within one utterance. Falls back to [decodeFullSession] when `decode_step` is absent.
    */
-  fun openStreamDecoder(): StreamDecoder? {
+  private fun openStreamDecoder(): StreamDecoder? {
     val stepSess = decodeStepSession ?: return null
     val meta = streamMeta ?: return null
     return StreamDecoder(stepSess, meta, newStreamingState(meta))
