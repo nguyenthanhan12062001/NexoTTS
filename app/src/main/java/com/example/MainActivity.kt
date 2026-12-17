@@ -1,8 +1,13 @@
 package com.example
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -38,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -90,15 +96,25 @@ class MainActivity : ComponentActivity() {
       }
 
       val baseContext = LocalContext.current
-      val localizedContext = remember(baseContext, locale) {
+      val localizedConfigContext = remember(baseContext, locale) {
         val cfg = Configuration(baseContext.resources.configuration)
         cfg.setLocale(locale)
         baseContext.createConfigurationContext(cfg)
       }
+      val localizedContext = remember(baseContext, localizedConfigContext) {
+        object : ContextWrapper(baseContext) {
+          override fun getResources(): Resources = localizedConfigContext.resources
+          override fun getAssets(): AssetManager = localizedConfigContext.assets
+          override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
+            baseContext.createConfigurationContext(overrideConfiguration)
+        }
+      }
 
       CompositionLocalProvider(
         LocalContext provides localizedContext,
-        LocalConfiguration provides localizedContext.resources.configuration,
+        LocalConfiguration provides localizedConfigContext.resources.configuration,
+        LocalActivityResultRegistryOwner provides this@MainActivity,
+        LocalLifecycleOwner provides this@MainActivity,
       ) {
         NexoTtsTheme(themeMode = settings.themeMode) {
           NexoTtsAppRoot(container = container, settings = settings)

@@ -81,7 +81,12 @@ void clearEngineLocked() {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeProbeHardwareJson(JNIEnv* env, jobject) {
-    const auto info = nexo::tts::probeHardwareCapabilities();
+    nexo::tts::HardwareInfo info;
+    try {
+        info = nexo::tts::probeHardwareCapabilities();
+    } catch (...) {
+        info = nexo::tts::HardwareInfo{};
+    }
     std::ostringstream oss;
     oss << "{"
         << "\"totalCores\":" << info.total_cores << ","
@@ -155,10 +160,18 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     cfg.use_gpu = static_cast<bool>(useGpu);
 
     std::string err;
-    if (kind == nexo::tts::NativeEngineKind::PIPER || kind == nexo::tts::NativeEngineKind::KOKORO) {
-        g_active_engine = nexo::tts::createSherpaEngine(cfg, err);
-    } else {
-        g_active_engine = nexo::tts::createVieNeuEngine(cfg, err);
+    try {
+        if (kind == nexo::tts::NativeEngineKind::PIPER || kind == nexo::tts::NativeEngineKind::KOKORO) {
+            g_active_engine = nexo::tts::createSherpaEngine(cfg, err);
+        } else {
+            g_active_engine = nexo::tts::createVieNeuEngine(cfg, err);
+        }
+    } catch (const std::exception& ex) {
+        g_active_engine.reset();
+        err = ex.what();
+    } catch (...) {
+        g_active_engine.reset();
+        err = "Unexpected native exception while initializing TTS engine.";
     }
 
     if (!g_active_engine) {

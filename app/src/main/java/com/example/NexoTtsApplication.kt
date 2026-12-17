@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import androidx.work.Configuration
 import com.nexo.tts.core.data.LibraryRepository
 import com.nexo.tts.core.data.ModelRepository
 import com.nexo.tts.core.data.OnlineTtsRepository
@@ -45,8 +46,11 @@ class AppContainer(context: Context) {
   val audioPlayer = AudioStreamPlayer()
 }
 
-class NexoTtsApplication : Application() {
+class NexoTtsApplication : Application(), Configuration.Provider {
   val container: AppContainer by lazy { AppContainer(this) }
+
+  override val workManagerConfiguration: Configuration
+    get() = Configuration.Builder().build()
 
   override fun onCreate() {
     super.onCreate()

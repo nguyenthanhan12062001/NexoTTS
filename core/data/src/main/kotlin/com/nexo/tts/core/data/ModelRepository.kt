@@ -33,7 +33,7 @@ data class ModelInstallState(
 }
 
 class ModelRepository(private val context: Context) {
-  private val workManager = WorkManager.getInstance(context)
+  private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
   fun modelDirectory(modelId: String): File = File(context.filesDir, "models/$modelId")
 
