@@ -11,6 +11,7 @@ import com.nexo.tts.core.model.AppLanguage
 import com.nexo.tts.core.model.AppThemeMode
 import com.nexo.tts.core.model.OnlineProviderConfig
 import com.nexo.tts.core.model.OnlineProviderType
+import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.model.ReleaseChannel
 import com.nexo.tts.core.model.TtsSynthesisParams
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +37,7 @@ data class UserSettings(
   val githubRepoUrl: String = "",
   val outputDirectoryName: String = "NexoTTS/Audio",
   val onlineConfigs: Map<OnlineProviderType, OnlineProviderConfig> = emptyMap(),
+  val pronunciationRules: List<PronunciationRule> = emptyList(),
 )
 
 class SettingsRepository(
@@ -61,6 +63,7 @@ class SettingsRepository(
     val REPO_URL = stringPreferencesKey("github_repo_url")
     val OUTPUT_DIR = stringPreferencesKey("output_dir")
     val ONLINE_CONFIGS = stringPreferencesKey("online_configs_json")
+    val PRONUNCIATION_RULES = stringPreferencesKey("pronunciation_rules_json")
   }
 
   val settings: Flow<UserSettings> = context.nexoDataStore.data.map { prefs ->
@@ -74,6 +77,10 @@ class SettingsRepository(
       OnlineProviderType.OPENAI to OnlineProviderConfig(OnlineProviderType.OPENAI, modelName = "tts-1"),
       OnlineProviderType.GOOGLE_CLOUD to OnlineProviderConfig(OnlineProviderType.GOOGLE_CLOUD, modelName = "vi-VN-Wavenet-A"),
     )
+
+    val rules = prefs[Keys.PRONUNCIATION_RULES]?.let {
+      runCatching { json.decodeFromString<List<PronunciationRule>>(it) }.getOrNull()
+    } ?: emptyList()
 
     UserSettings(
       themeMode = prefs[Keys.THEME]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: AppThemeMode.SYSTEM,
@@ -91,6 +98,7 @@ class SettingsRepository(
       githubRepoUrl = prefs[Keys.REPO_URL]?.takeIf { it.isNotBlank() } ?: defaultRepoUrl,
       outputDirectoryName = prefs[Keys.OUTPUT_DIR] ?: "NexoTTS/Audio",
       onlineConfigs = onlineMap,
+      pronunciationRules = rules,
     )
   }
 
@@ -158,4 +166,49 @@ class SettingsRepository(
       prefs[Keys.ONLINE_CONFIGS] = json.encodeToString(current)
     }
   }
+
+  suspend fun upsertPronunciationRule(rule: PronunciationRule) {
+    context.nexoDataStore.edit { prefs ->
+      val current = decodeRules(prefs[Keys.PRONUNCIATION_RULES]).toMutableList()
+      val idx = current.indexOfFirst { it.id == rule.id }
+      if (idx >= 0) current[idx] = rule else current.add(0, rule)
+      prefs[Keys.PRONUNCIATION_RULES] = json.encodeToString(current)
+    }
+  }
+
+  suspend fun togglePronunciationRule(ruleId: String) {
+    context.nexoDataStore.edit { prefs ->
+      val updated = decodeRules(prefs[Keys.PRONUNCIATION_RULES]).map {
+        if (it.id == ruleId) it.copy(isEnabled = !it.isEnabled) else it
+      }
+      prefs[Keys.PRONUNCIATION_RULES] = json.encodeToString(updated)
+    }
+  }
+
+  suspend fun deletePronunciationRule(ruleId: String) {
+    context.nexoDataStore.edit { prefs ->
+      val updated = decodeRules(prefs[Keys.PRONUNCIATION_RULES]).filterNot { it.id == ruleId }
+      prefs[Keys.PRONUNCIATION_RULES] = json.encodeToString(updated)
+    }
+  }
+
+  suspend fun addStarterPronunciationRules(presets: List<PronunciationRule>): Int {
+    var addedCount = 0
+    context.nexoDataStore.edit { prefs ->
+      val current = decodeRules(prefs[Keys.PRONUNCIATION_RULES]).toMutableList()
+      val existingKeys = current.map { it.source.trim().lowercase() }.toMutableSet()
+      for (preset in presets) {
+        val key = preset.source.trim().lowercase()
+        if (key.isNotEmpty() && existingKeys.add(key)) {
+          current.add(preset)
+          addedCount++
+        }
+      }
+      prefs[Keys.PRONUNCIATION_RULES] = json.encodeToString(current)
+    }
+    return addedCount
+  }
+
+  private fun decodeRules(raw: String?): List<PronunciationRule> =
+    raw?.let { runCatching { json.decodeFromString<List<PronunciationRule>>(it) }.getOrNull() } ?: emptyList()
 }

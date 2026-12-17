@@ -3,6 +3,8 @@ package com.nexo.tts.feature.studio
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nexo.tts.core.data.DocumentSessionRepository
+import com.nexo.tts.core.data.DocumentTextExtractor
 import com.nexo.tts.core.data.LibraryRepository
 import com.nexo.tts.core.data.ModelCatalog
 import com.nexo.tts.core.data.ModelInstallState
@@ -11,8 +13,12 @@ import com.nexo.tts.core.data.OnlineTtsRepository
 import com.nexo.tts.core.data.SettingsRepository
 import com.nexo.tts.core.data.UserSettings
 import com.nexo.tts.core.model.AudioLibraryItem
+import com.nexo.tts.core.model.DocumentSession
+import com.nexo.tts.core.model.DocumentSourceType
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.OnlineProviderType
+import com.nexo.tts.core.model.PronunciationRuleApplier
+import com.nexo.tts.core.model.SleepTimerState
 import com.nexo.tts.core.model.SynthesisState
 import com.nexo.tts.core.model.TokenEstimate
 import com.nexo.tts.core.model.TokenEstimator
@@ -23,13 +29,16 @@ import com.nexo.tts.core.nativetts.NativeInferenceExecutor
 import com.nexo.tts.core.nativetts.PlaybackUiState
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class StudioUiState(
@@ -49,16 +58,24 @@ data class StudioUiState(
   val isEnrollingVoice: Boolean = false,
   val lastGeneratedSavedToLibrary: Boolean = true,
   val snackbarMessage: String? = null,
+  val activePronunciationRulesCount: Int = 0,
+  val documentSession: DocumentSession? = null,
+  val isExtractingDocument: Boolean = false,
+  val isReadingDocument: Boolean = false,
+  val sleepTimer: SleepTimerState = SleepTimerState(),
 )
 
 class StudioViewModel(
   private val settingsRepository: SettingsRepository,
   private val modelRepository: ModelRepository,
   private val libraryRepository: LibraryRepository,
+  private val documentTextExtractor: DocumentTextExtractor,
+  private val documentSessionRepository: DocumentSessionRepository,
   private val onlineTtsRepository: OnlineTtsRepository,
   private val inferenceExecutor: NativeInferenceExecutor,
   private val audioPlayer: AudioStreamPlayer,
   private val cacheDir: File,
+  private val onReaderPlaybackActiveChanged: (Boolean) -> Unit = {},
 ) : ViewModel() {
 
   private val textFlow = MutableStateFlow("")
@@ -68,8 +85,14 @@ class StudioViewModel(
   private val clonedVoicesFlow = MutableStateFlow(modelRepository.listClonedVoices())
   private val isEnrollingVoiceFlow = MutableStateFlow(false)
   private val snackbarFlow = MutableStateFlow<String?>(null)
+  private val isExtractingDocFlow = MutableStateFlow(false)
+  private val isReadingDocFlow = MutableStateFlow(false)
+  private val sleepTimerFlow = MutableStateFlow(SleepTimerState())
+
   private var draftLoaded = false
   private var activeJob: Job? = null
+  private var readerJob: Job? = null
+  private var sleepTimerJob: Job? = null
   private var latestSettings = UserSettings()
 
   private val primaryStateFlow = combine(
@@ -92,7 +115,16 @@ class StudioViewModel(
     CloningFlows(clonedVoices, samples, enrolling, savedFlag, snackbar)
   }
 
-  val uiState: StateFlow<StudioUiState> = combine(primaryStateFlow, cloningUiFlow) { primary, clone ->
+  private val readerUiFlow = combine(
+    documentSessionRepository.session,
+    isExtractingDocFlow,
+    isReadingDocFlow,
+    sleepTimerFlow,
+  ) { session, extracting, reading, timer ->
+    ReaderFlows(session, extracting, reading, timer)
+  }
+
+  val uiState: StateFlow<StudioUiState> = combine(primaryStateFlow, cloningUiFlow, readerUiFlow) { primary, clone, reader ->
     val settings = primary.settings
     latestSettings = settings
     if (!draftLoaded && settings.autoSaveDraft && settings.draftText.isNotBlank() && primary.text.isEmpty()) {
@@ -133,6 +165,11 @@ class StudioViewModel(
       isEnrollingVoice = clone.enrolling,
       lastGeneratedSavedToLibrary = clone.savedFlag,
       snackbarMessage = clone.snackbar,
+      activePronunciationRulesCount = settings.pronunciationRules.count { it.isEnabled },
+      documentSession = reader.session,
+      isExtractingDocument = reader.extracting,
+      isReadingDocument = reader.reading,
+      sleepTimer = reader.timer,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StudioUiState())
 
@@ -212,7 +249,7 @@ class StudioViewModel(
         )
         snackbarFlow.value = String.format(successTemplate, record.name)
       } catch (t: Throwable) {
-        if (t is kotlinx.coroutines.CancellationException) throw t
+        if (t is CancellationException) throw t
         snackbarFlow.value = t.message ?: "Voice cloning failed."
       } finally {
         isEnrollingVoiceFlow.value = false
@@ -233,17 +270,216 @@ class StudioViewModel(
     }
   }
 
+  fun importDocumentFromUri(uri: Uri) {
+    stopDocumentReading()
+    viewModelScope.launch {
+      isExtractingDocFlow.value = true
+      try {
+        val extracted = documentTextExtractor.extractFromUri(uri).getOrThrow()
+        val session = documentSessionRepository.openDocument(
+          title = extracted.title,
+          sourceType = extracted.sourceType,
+          rawText = extracted.text,
+        )
+        if (extracted.sourceType == DocumentSourceType.TXT && extracted.text.length <= 12_000) {
+          onTextChanged(extracted.text)
+        }
+        snackbarFlow.value = "${extracted.sourceType.label}: ${session.title} (${session.totalChunks})"
+      } catch (t: Throwable) {
+        if (t is CancellationException) throw t
+        snackbarFlow.value = t.message ?: "Không thể đọc tệp tài liệu."
+      } finally {
+        isExtractingDocFlow.value = false
+      }
+    }
+  }
+
+  fun loadCurrentTextAsDocument(defaultTitle: String) {
+    val current = uiState.value.text.trim()
+    if (current.isEmpty()) return
+    stopDocumentReading()
+    viewModelScope.launch {
+      val firstLine = current.lineSequence().firstOrNull().orEmpty().take(42).ifBlank { defaultTitle }
+      val session = documentSessionRepository.openDocument(
+        title = firstLine,
+        sourceType = DocumentSourceType.EDITOR,
+        rawText = current,
+      )
+      snackbarFlow.value = "${session.title} (${session.totalChunks})"
+    }
+  }
+
+  fun toggleDocumentReading(finishedMessage: String) {
+    if (isReadingDocFlow.value) {
+      stopDocumentReading()
+      return
+    }
+    startDocumentReading(finishedMessage)
+  }
+
+  private fun startDocumentReading(finishedMessage: String) {
+    val state = uiState.value
+    val session = state.documentSession ?: return
+    if (session.chunks.isEmpty()) return
+
+    activeJob?.cancel()
+    readerJob?.cancel()
+    readerJob = viewModelScope.launch {
+      isReadingDocFlow.value = true
+      onReaderPlaybackActiveChanged(true)
+      try {
+        val voice = state.selectedVoice
+        val rules = latestSettings.pronunciationRules
+        var idx = session.clampedChunkIndex
+
+        while (isActive && idx in session.chunks.indices) {
+          documentSessionRepository.updateChunkIndex(idx)
+          val chunkText = session.chunks[idx]
+          val outFile = File(cacheDir, "reader_chunk_${idx % 2}.wav")
+
+          if (voice.isOnline) {
+            val provider = if (voice.id.contains("gcloud")) {
+              OnlineProviderType.GOOGLE_CLOUD
+            } else {
+              OnlineProviderType.OPENAI
+            }
+            val cfg = latestSettings.onlineConfigs[provider]
+            if (cfg == null || cfg.apiKey.isBlank()) {
+              snackbarFlow.value = "Missing API key for ${provider.displayName}."
+              break
+            }
+            val applied = PronunciationRuleApplier.apply(chunkText, rules)
+            onlineTtsRepository.synthesizeToAudioFile(
+              text = applied,
+              voice = voice,
+              speed = state.params.speed,
+              config = cfg,
+              outputFile = outFile,
+            ).getOrThrow()
+          } else {
+            val modelSpec = ModelCatalog.findModel(voice.modelId)?.takeIf { it.isAvailable }
+            if (modelSpec == null) {
+              snackbarFlow.value = "Offline model '${voice.modelId}' is not installed."
+              break
+            }
+            modelRepository.ensureEngineDependencies(voice.modelId)
+            val paths = modelRepository.resolvePaths(voice.modelId)
+            if (paths == null) {
+              snackbarFlow.value = "Offline model '${voice.modelId}' is not installed."
+              break
+            }
+            val clampedParams = state.params.copy(
+              speakerId = state.params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+              voicePresetKey = voice.presetKey ?: state.params.voicePresetKey,
+            )
+            inferenceExecutor.synthesizeToWav(
+              text = chunkText,
+              model = modelSpec,
+              paths = paths,
+              params = clampedParams,
+              backendPreference = latestSettings.accelerationBackend,
+              outputWavFile = outFile,
+              streamToSpeaker = false,
+              pronunciationRules = rules,
+            )
+          }
+
+          if (!isActive) break
+          val completedNaturally = audioPlayer.playFileAndWait(
+            filePath = outFile.absolutePath,
+            title = "${session.title} (${idx + 1}/${session.totalChunks})",
+            subtitle = voice.name,
+          )
+          if (!completedNaturally || !isActive) break
+
+          if (idx < session.chunks.lastIndex) {
+            idx++
+            documentSessionRepository.updateChunkIndex(idx)
+          } else {
+            documentSessionRepository.updateChunkIndex(0)
+            snackbarFlow.value = finishedMessage
+            break
+          }
+        }
+      } catch (t: Throwable) {
+        if (t is CancellationException) throw t
+        if (t !is InterruptedException) {
+          snackbarFlow.value = t.message ?: "Document playback failed."
+        }
+      } finally {
+        isReadingDocFlow.value = false
+        onReaderPlaybackActiveChanged(false)
+      }
+    }
+  }
+
+  fun stopDocumentReading() {
+    inferenceExecutor.cancelCurrent()
+    readerJob?.cancel()
+    readerJob = null
+    audioPlayer.stop()
+    isReadingDocFlow.value = false
+    onReaderPlaybackActiveChanged(false)
+  }
+
+  fun stepDocumentChunk(delta: Int, finishedMessage: String) {
+    val session = uiState.value.documentSession ?: return
+    val nextIndex = (session.clampedChunkIndex + delta).coerceIn(0, session.chunks.lastIndex)
+    val wasReading = isReadingDocFlow.value
+    stopDocumentReading()
+    viewModelScope.launch {
+      documentSessionRepository.updateChunkIndex(nextIndex)
+      if (wasReading) {
+        startDocumentReading(finishedMessage)
+      }
+    }
+  }
+
+  fun closeDocumentSession() {
+    stopDocumentReading()
+    setSleepTimerMinutes(0, "")
+    viewModelScope.launch { documentSessionRepository.clearSession() }
+  }
+
+  fun setSleepTimerMinutes(minutes: Int, expiredMessage: String) {
+    sleepTimerJob?.cancel()
+    if (minutes <= 0) {
+      sleepTimerFlow.value = SleepTimerState(0, 0)
+      return
+    }
+    var remaining = minutes * 60
+    sleepTimerFlow.value = SleepTimerState(selectedMinutes = minutes, remainingSeconds = remaining)
+    sleepTimerJob = viewModelScope.launch {
+      while (isActive && remaining > 0) {
+        delay(1_000L)
+        remaining--
+        sleepTimerFlow.value = SleepTimerState(selectedMinutes = minutes, remainingSeconds = remaining)
+      }
+      if (isActive && remaining <= 0) {
+        sleepTimerFlow.value = SleepTimerState(0, 0)
+        stopDocumentReading()
+        cancelSynthesis()
+        audioPlayer.stop()
+        if (expiredMessage.isNotBlank()) {
+          snackbarFlow.value = expiredMessage
+        }
+      }
+    }
+  }
+
   fun generateSpeech(sampleTextOverride: String? = null) {
     val state = uiState.value
     val inputText = (sampleTextOverride ?: state.text).trim()
     if (inputText.isEmpty()) return
 
+    stopDocumentReading()
     activeJob?.cancel()
     activeJob = viewModelScope.launch {
       synthesisFlow.value = SynthesisState.Preparing
       audioPlayer.stop()
       val startMs = System.currentTimeMillis()
       val outFile = File(cacheDir, "studio_preview_${System.currentTimeMillis()}.wav")
+      val rules = latestSettings.pronunciationRules
 
       try {
         if (state.selectedVoice.isOnline) {
@@ -261,8 +497,9 @@ class StudioViewModel(
             return@launch
           }
           synthesisFlow.value = SynthesisState.Processing(0, 1, provider.displayName)
+          val effectiveOnlineText = PronunciationRuleApplier.apply(inputText, rules)
           onlineTtsRepository.synthesizeToAudioFile(
-            text = inputText,
+            text = effectiveOnlineText,
             voice = state.selectedVoice,
             speed = state.params.speed,
             config = cfg,
@@ -271,7 +508,7 @@ class StudioViewModel(
           synthesisFlow.value = SynthesisState.Finalizing
           savedFlagFlow.value = sampleTextOverride != null
           val elapsed = System.currentTimeMillis() - startMs
-          val tokens = TokenEstimator.estimate(inputText, EngineType.ONLINE).estimatedTokens
+          val tokens = TokenEstimator.estimate(effectiveOnlineText, EngineType.ONLINE).estimatedTokens
           synthesisFlow.value = SynthesisState.Success(
             outputPath = outFile.absolutePath,
             durationMs = 0L,
@@ -314,6 +551,7 @@ class StudioViewModel(
             backendPreference = latestSettings.accelerationBackend,
             outputWavFile = outFile,
             streamToSpeaker = false,
+            pronunciationRules = rules,
             onProgress = { prog ->
               synthesisFlow.value = SynthesisState.Processing(prog.completedChunks, prog.totalChunks, prog.activeBackend)
             },
@@ -335,7 +573,7 @@ class StudioViewModel(
       } catch (_: InterruptedException) {
         synthesisFlow.value = SynthesisState.Cancelled
       } catch (t: Throwable) {
-        if (t is kotlinx.coroutines.CancellationException) throw t
+        if (t is CancellationException) throw t
         synthesisFlow.value = SynthesisState.Failed(t.message ?: "Synthesis failed.")
       }
     }
@@ -402,4 +640,11 @@ private data class CloningFlows(
   val enrolling: Boolean,
   val savedFlag: Boolean,
   val snackbar: String?,
+)
+
+private data class ReaderFlows(
+  val session: DocumentSession?,
+  val extracting: Boolean,
+  val reading: Boolean,
+  val timer: SleepTimerState,
 )

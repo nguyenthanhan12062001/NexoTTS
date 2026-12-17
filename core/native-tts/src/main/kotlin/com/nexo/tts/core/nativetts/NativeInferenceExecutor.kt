@@ -6,6 +6,8 @@ import com.nexo.tts.core.model.AccelerationBackend
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.HardwareCapabilities
 import com.nexo.tts.core.model.LocalAccelerationPolicy
+import com.nexo.tts.core.model.PronunciationRule
+import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.model.TtsModelSpec
 import com.nexo.tts.core.model.TtsSynthesisParams
@@ -172,13 +174,15 @@ class NativeInferenceExecutor(private val context: Context) {
     outputWavFile: File,
     streamToSpeaker: Boolean,
     audioPlayer: AudioStreamPlayer? = null,
+    pronunciationRules: List<PronunciationRule> = emptyList(),
     onProgress: (SynthesisProgress) -> Unit = {},
   ): NativeSynthesisOutput = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+    val effectiveText = PronunciationRuleApplier.apply(text, pronunciationRules)
 
     if (model.engine == EngineType.VIENEU_NANO) {
       return@withContext synthesizeVieNeuToWavLocked(
-        text = text,
+        text = effectiveText,
         model = model,
         paths = paths,
         params = params,
@@ -195,7 +199,7 @@ class NativeInferenceExecutor(private val context: Context) {
     }
     releaseNanoLocked()
 
-    val chunks = TextChunker.splitIntoChunks(text, languageCode = model.languageCode)
+    val chunks = TextChunker.splitIntoChunks(effectiveText, languageCode = model.languageCode)
     if (chunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
     }
@@ -439,10 +443,12 @@ class NativeInferenceExecutor(private val context: Context) {
     text: String,
     paths: ResolvedModelPaths,
     params: TtsSynthesisParams,
+    pronunciationRules: List<PronunciationRule> = emptyList(),
     onChunk: (samples: FloatArray, sampleRate: Int) -> Boolean,
   ) = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
-    val plan = VieNeuChunker.normalizeToChunksWithGaps(text, maxChars = 140)
+    val effectiveText = PronunciationRuleApplier.apply(text, pronunciationRules)
+    val plan = VieNeuChunker.normalizeToChunksWithGaps(effectiveText, maxChars = 140)
     if (plan.chunks.isEmpty()) return@withContext
 
     val (nano, phonemizer) = getOrInitNanoLocked(paths.modelDir, hw.recommendedThreads)

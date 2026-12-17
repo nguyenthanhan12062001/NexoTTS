@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -67,6 +68,7 @@ fun SettingsScreen(
   onNavigateBack: () -> Unit,
   onOpenModels: () -> Unit,
   onOpenOnlineConfig: () -> Unit,
+  onOpenPronunciationDict: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -172,6 +174,18 @@ fun SettingsScreen(
               context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
             }
           },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val enabledRules = state.settings.pronunciationRules.count { it.isEnabled }
+        SettingsRowItem(
+          icon = Icons.Filled.Spellcheck,
+          title = stringResource(R.string.settings_pronunciation_title),
+          subtitle = if (enabledRules == 0) {
+            stringResource(R.string.settings_pronunciation_subtitle_empty)
+          } else {
+            stringResource(R.string.settings_pronunciation_subtitle_count, enabledRules)
+          },
+          onClick = onOpenPronunciationDict,
         )
       }
 

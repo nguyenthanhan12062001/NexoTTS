@@ -13,6 +13,8 @@ import com.nexo.tts.core.model.AppVersionInfo
 import com.nexo.tts.core.model.HardwareCapabilities
 import com.nexo.tts.core.model.OnlineProviderConfig
 import com.nexo.tts.core.model.OnlineProviderType
+import com.nexo.tts.core.model.PronunciationRule
+import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.ReleaseChannel
 import com.nexo.tts.core.model.UpdateCheckResult
 import com.nexo.tts.core.nativetts.NativeInferenceExecutor
@@ -122,6 +124,25 @@ class SettingsViewModel(
       )
       settingsRepository.saveOnlineProviderConfig(updated)
       testingFlow.value = null
+    }
+  }
+
+  fun upsertPronunciationRule(rule: PronunciationRule) {
+    viewModelScope.launch { settingsRepository.upsertPronunciationRule(rule) }
+  }
+
+  fun togglePronunciationRule(ruleId: String) {
+    viewModelScope.launch { settingsRepository.togglePronunciationRule(ruleId) }
+  }
+
+  fun deletePronunciationRule(ruleId: String) {
+    viewModelScope.launch { settingsRepository.deletePronunciationRule(ruleId) }
+  }
+
+  fun addStarterPronunciationRules(onAdded: (Int) -> Unit) {
+    viewModelScope.launch {
+      val added = settingsRepository.addStarterPronunciationRules(PronunciationRuleApplier.starterPresets)
+      onAdded(added)
     }
   }
 }

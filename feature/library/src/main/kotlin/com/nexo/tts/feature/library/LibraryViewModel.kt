@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.tts.core.data.LibraryRepository
+import com.nexo.tts.core.model.AudioExportFormat
 import com.nexo.tts.core.model.AudioLibraryItem
 import com.nexo.tts.core.nativetts.AudioStreamPlayer
 import com.nexo.tts.core.nativetts.PlaybackUiState
@@ -25,6 +26,7 @@ data class LibraryUiState(
   val selectedIds: Set<String> = emptySet(),
   val playback: PlaybackUiState = PlaybackUiState(),
   val totalBytes: Long = 0L,
+  val isExporting: Boolean = false,
 )
 
 class LibraryViewModel(
@@ -36,6 +38,7 @@ class LibraryViewModel(
   private val filterFlow = MutableStateFlow(LibraryFilter.ALL)
   private val sortFlow = MutableStateFlow(LibrarySort.NEWEST)
   private val selectedFlow = MutableStateFlow<Set<String>>(emptySet())
+  private val isExportingFlow = MutableStateFlow(false)
 
   init {
     viewModelScope.launch { repository.reload() }
@@ -48,6 +51,7 @@ class LibraryViewModel(
     sortFlow,
     selectedFlow,
     audioPlayer.state,
+    isExportingFlow,
   ) { arr ->
     @Suppress("UNCHECKED_CAST")
     val all = arr[0] as List<AudioLibraryItem>
@@ -57,6 +61,7 @@ class LibraryViewModel(
     @Suppress("UNCHECKED_CAST")
     val selected = arr[4] as Set<String>
     val playback = arr[5] as PlaybackUiState
+    val isExporting = arr[6] as Boolean
 
     val filtered = all
       .filter { item ->
@@ -87,6 +92,7 @@ class LibraryViewModel(
       selectedIds = selected,
       playback = playback,
       totalBytes = all.sumOf { it.sizeBytes },
+      isExporting = isExporting,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
@@ -138,10 +144,20 @@ class LibraryViewModel(
     viewModelScope.launch { repository.undoLastDelete() }
   }
 
-  fun exportItem(item: AudioLibraryItem, destUri: Uri, onDone: (Boolean) -> Unit) {
+  fun exportItem(
+    item: AudioLibraryItem,
+    destUri: Uri,
+    format: AudioExportFormat = AudioExportFormat.WAV,
+    onDone: (Result<Unit>) -> Unit,
+  ) {
     viewModelScope.launch {
-      val ok = repository.exportToUri(item, destUri).isSuccess
-      onDone(ok)
+      isExportingFlow.value = true
+      try {
+        val result = repository.exportToUri(item, destUri, format)
+        onDone(result)
+      } finally {
+        isExportingFlow.value = false
+      }
     }
   }
 }

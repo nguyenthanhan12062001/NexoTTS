@@ -8,7 +8,10 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 data class PlaybackUiState(
   val isPlaying: Boolean = false,
@@ -41,6 +45,8 @@ class AudioStreamPlayer {
   private var tickerJob: Job? = null
   private var streamTrack: AudioTrack? = null
   private var streamSampleRate = 0
+  @Volatile
+  private var activeWaiter: CancellableContinuation<Boolean>? = null
 
   @Synchronized
   fun writeStreamingPcm(samples: FloatArray, sampleRate: Int) {
@@ -124,6 +130,65 @@ class AudioStreamPlayer {
     }
   }
 
+  suspend fun playFileAndWait(filePath: String, title: String, subtitle: String): Boolean {
+    stop()
+    val file = File(filePath)
+    if (!file.isFile) return false
+    return suspendCancellableCoroutine { cont ->
+      val settled = AtomicBoolean(false)
+      fun finish(completedNaturally: Boolean) {
+        if (settled.compareAndSet(false, true)) {
+          if (activeWaiter === cont) activeWaiter = null
+          if (cont.isActive) cont.resume(completedNaturally)
+        }
+      }
+
+      activeWaiter = cont
+      cont.invokeOnCancellation {
+        if (settled.compareAndSet(false, true)) {
+          if (activeWaiter === cont) activeWaiter = null
+        }
+        stop()
+      }
+
+      val mp = MediaPlayer()
+      runCatching {
+        mp.setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        )
+        mp.setDataSource(filePath)
+        mp.prepare()
+        mp.setOnCompletionListener {
+          _state.value = _state.value.copy(isPlaying = false, positionMs = _state.value.durationMs)
+          tickerJob?.cancel()
+          finish(true)
+        }
+        mp.setOnErrorListener { _, _, _ ->
+          tickerJob?.cancel()
+          finish(false)
+          true
+        }
+        mp.start()
+        mediaPlayer = mp
+        _state.value = PlaybackUiState(
+          isPlaying = true,
+          currentFilePath = filePath,
+          title = title,
+          subtitle = subtitle,
+          positionMs = 0L,
+          durationMs = mp.duration.toLong().coerceAtLeast(0L),
+        )
+        startTicker()
+      }.onFailure {
+        runCatching { mp.release() }
+        finish(false)
+      }
+    }
+  }
+
   fun togglePlayPause() {
     val mp = mediaPlayer ?: return
     if (mp.isPlaying) {
@@ -149,6 +214,10 @@ class AudioStreamPlayer {
   fun stop() {
     tickerJob?.cancel()
     tickerJob = null
+    activeWaiter?.let { waiter ->
+      activeWaiter = null
+      if (waiter.isActive) waiter.resume(false)
+    }
     runCatching {
       mediaPlayer?.stop()
       mediaPlayer?.release()

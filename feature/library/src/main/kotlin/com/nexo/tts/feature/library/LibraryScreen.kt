@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.tts.core.model.AudioExportFormat
 import com.nexo.tts.core.model.AudioLibraryItem
 import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.MiniAudioPlayerBar
@@ -91,17 +94,38 @@ fun LibraryScreen(
   var renameText by remember { mutableStateOf("") }
   var deleteConfirmIds by remember { mutableStateOf<Set<String>?>(null) }
   var exportTarget by remember { mutableStateOf<AudioLibraryItem?>(null) }
+  var formatDialogTarget by remember { mutableStateOf<AudioLibraryItem?>(null) }
+  var pendingExportFormat by remember { mutableStateOf(AudioExportFormat.WAV) }
 
   val exportedMsg = stringResource(R.string.library_exported)
-  val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+  val exportFailedFmt = stringResource(R.string.library_export_failed)
+
+  val handleExportUri: (android.net.Uri?) -> Unit = { uri ->
     val target = exportTarget
+    val fmt = pendingExportFormat
     if (uri != null && target != null) {
-      viewModel.exportItem(target, uri) { ok ->
-        if (ok) scope.launch { snackbarHostState.showSnackbar(exportedMsg) }
+      viewModel.exportItem(target, uri, fmt) { result ->
+        scope.launch {
+          val msg = if (result.isSuccess) {
+            exportedMsg
+          } else {
+            String.format(exportFailedFmt, result.exceptionOrNull()?.message ?: "Error")
+          }
+          snackbarHostState.showSnackbar(msg)
+        }
       }
     }
     exportTarget = null
   }
+
+  val wavExportLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.CreateDocument(AudioExportFormat.WAV.mimeType),
+    onResult = handleExportUri,
+  )
+  val m4aExportLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.CreateDocument(AudioExportFormat.M4A.mimeType),
+    onResult = handleExportUri,
+  )
 
   val deletedFmt = stringResource(R.string.library_deleted_snackbar)
   val undoLabel = stringResource(R.string.action_undo)
@@ -204,6 +228,19 @@ fun LibraryScreen(
         )
       }
 
+      if (state.isExporting) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.library_exporting_m4a), style = MaterialTheme.typography.labelLarge)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+          }
+        }
+      }
+
       if (state.items.isEmpty()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
           Column(
@@ -298,8 +335,7 @@ fun LibraryScreen(
                       text = { Text(stringResource(R.string.action_export)) },
                       onClick = {
                         menuOpen = false
-                        exportTarget = item
-                        exportLauncher.launch("${item.title.replace(" ", "_")}.wav")
+                        formatDialogTarget = item
                       },
                     )
                     DropdownMenuItem(
@@ -388,5 +424,70 @@ fun LibraryScreen(
         TextButton(onClick = { deleteConfirmIds = null }) { Text(stringResource(R.string.action_cancel)) }
       },
     )
+  }
+
+  formatDialogTarget?.let { item ->
+    AlertDialog(
+      onDismissRequest = { formatDialogTarget = null },
+      title = { Text(stringResource(R.string.export_format_title)) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          val safeTitle = item.title.replace(Regex("""[^\p{L}\p{N}._-]+"""), "_").trim('_').ifBlank { "nexo_audio" }
+          ExportFormatOptionCard(
+            title = stringResource(R.string.export_format_wav),
+            subtitle = stringResource(R.string.export_format_wav_desc),
+            onClick = {
+              formatDialogTarget = null
+              pendingExportFormat = AudioExportFormat.WAV
+              exportTarget = item
+              wavExportLauncher.launch("$safeTitle.wav")
+            },
+            modifier = Modifier.testTag("export_format_wav"),
+          )
+          ExportFormatOptionCard(
+            title = stringResource(R.string.export_format_m4a),
+            subtitle = stringResource(R.string.export_format_m4a_desc),
+            onClick = {
+              formatDialogTarget = null
+              pendingExportFormat = AudioExportFormat.M4A
+              exportTarget = item
+              m4aExportLauncher.launch("$safeTitle.m4a")
+            },
+            modifier = Modifier.testTag("export_format_m4a"),
+          )
+        }
+      },
+      confirmButton = {},
+      dismissButton = {
+        TextButton(onClick = { formatDialogTarget = null }) {
+          Text(stringResource(R.string.action_cancel))
+        }
+      },
+    )
+  }
+}
+
+@Composable
+private fun ExportFormatOptionCard(
+  title: String,
+  subtitle: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick),
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(title, style = MaterialTheme.typography.titleSmall)
+      Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
   }
 }

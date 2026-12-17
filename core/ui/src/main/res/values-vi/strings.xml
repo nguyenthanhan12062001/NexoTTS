@@ -183,4 +183,53 @@
     <string name="fgs_channel_name">Tổng hợp &amp; Phát giọng nói</string>
     <string name="fgs_notification_title">NexoTTS đang tạo giọng nói</string>
     <string name="fgs_notification_body">Đang chạy tổng hợp ngoại tuyến ở chế độ nền</string>
+
+    <!-- Từ điển phát âm -->
+    <string name="title_pronunciation_dict">Từ điển phát âm</string>
+    <string name="settings_pronunciation_title">Từ điển phát âm</string>
+    <string name="settings_pronunciation_subtitle_empty">Tùy chỉnh cách đọc từ viết tắt, tên riêng, thuật ngữ</string>
+    <string name="settings_pronunciation_subtitle_count">%1$d quy tắc đang bật</string>
+    <string name="dict_banner_desc">Các từ khớp quy tắc sẽ được thay thế trước khi tổng hợp giọng nói (ví dụ: API → ây pi ai, NexoTTS → nếch xô ti ti ét).</string>
+    <string name="dict_search_hint">Tìm quy tắc…</string>
+    <string name="dict_add_rule">Thêm quy tắc</string>
+    <string name="dict_edit_rule">Sửa quy tắc</string>
+    <string name="dict_load_presets">Nạp mẫu gợi ý</string>
+    <string name="dict_presets_added">Đã thêm %1$d quy tắc mẫu</string>
+    <string name="dict_presets_already_added">Tất cả mẫu gợi ý đã có trong từ điển.</string>
+    <string name="dict_empty_title">Chưa có quy tắc phát âm nào</string>
+    <string name="dict_empty_body">Thêm cách đọc thay thế cho tên riêng, từ viết tắt hoặc thuật ngữ nước ngoài.</string>
+    <string name="dict_source_label">Từ / chữ viết tắt</string>
+    <string name="dict_source_hint">Ví dụ: API hoặc TP.HCM</string>
+    <string name="dict_replacement_label">Đọc thành</string>
+    <string name="dict_replacement_hint">Ví dụ: ây pi ai</string>
+    <string name="dict_whole_word">Khớp nguyên từ</string>
+    <string name="dict_case_sensitive">Phân biệt chữ hoa/thường</string>
+    <string name="dict_badge_whole">Nguyên từ</string>
+    <string name="dict_badge_substr">Chứa chuỗi</string>
+    <string name="dict_badge_case">Đúng hoa/thường</string>
+
+    <!-- Đọc tài liệu dài, Hẹn giờ tắt & Xuất M4A -->
+    <string name="reader_card_title">Đọc tài liệu dài</string>
+    <string name="reader_import_doc">Nhập EPUB / PDF / TXT</string>
+    <string name="reader_importing">Đang trích xuất nội dung tài liệu…</string>
+    <string name="reader_load_from_editor">Đọc văn bản đang nhập</string>
+    <string name="reader_progress_format">Đoạn %1$d / %2$d · %3$d%%</string>
+    <string name="reader_play_resume">Đọc tiếp</string>
+    <string name="reader_play_start">Đọc ngay</string>
+    <string name="reader_prev_chunk">Đoạn trước</string>
+    <string name="reader_next_chunk">Đoạn sau</string>
+    <string name="reader_clear_doc">Đóng tài liệu</string>
+    <string name="reader_finished_notice">Đã đọc xong toàn bộ tài liệu.</string>
+    <string name="reader_sleep_timer">Hẹn giờ tắt</string>
+    <string name="reader_sleep_off">Tắt</string>
+    <string name="reader_sleep_minutes">%1$d phút</string>
+    <string name="reader_sleep_remaining">Tắt sau %1$s</string>
+    <string name="reader_sleep_expired">Đã dừng đọc theo hẹn giờ tắt.</string>
+    <string name="export_format_title">Chọn định dạng xuất</string>
+    <string name="export_format_wav">WAV (Chất lượng gốc)</string>
+    <string name="export_format_wav_desc">Âm thanh PCM không nén, xuất tức thì</string>
+    <string name="export_format_m4a">M4A (AAC)</string>
+    <string name="export_format_m4a_desc">Dung lượng nhẹ, tương thích mọi thiết bị</string>
+    <string name="library_exporting_m4a">Đang nén M4A…</string>
+    <string name="library_export_failed">Xuất tệp thất bại: %1$s</string>
 </resources>

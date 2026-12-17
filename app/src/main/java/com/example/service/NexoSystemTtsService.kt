@@ -9,6 +9,7 @@ import com.example.NexoTtsApplication
 import com.nexo.tts.core.data.ModelCatalog
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.LocalAccelerationPolicy
+import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.nativetts.NativeAudioSink
 import com.nexo.tts.core.nativetts.NativeTtsBridge
@@ -91,6 +92,7 @@ class NexoSystemTtsService : TextToSpeechService() {
             text = text,
             paths = paths,
             params = nanoParams,
+            pronunciationRules = settings.pronunciationRules,
           ) { samples, _ ->
             if (stopped) return@synthesizeVieNeuForSystemService false
             val pcmBytes = ByteArray(samples.size * 2)
@@ -156,7 +158,8 @@ class NexoSystemTtsService : TextToSpeechService() {
 
     val rate = modelSpec.sampleRateHz
     callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
-    val chunks = TextChunker.splitIntoChunks(text, languageCode = modelSpec.languageCode)
+    val effectiveText = PronunciationRuleApplier.apply(text, settings.pronunciationRules)
+    val chunks = TextChunker.splitIntoChunks(effectiveText, languageCode = modelSpec.languageCode)
 
     for (chunk in chunks) {
       if (stopped) break

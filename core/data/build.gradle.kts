@@ -27,5 +27,6 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
   implementation(libs.commons.compress)
+  implementation(libs.pdfbox.android)
   testImplementation(libs.junit)
 }

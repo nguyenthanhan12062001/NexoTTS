@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
@@ -63,6 +64,7 @@ import com.nexo.tts.feature.models.ModelsScreen
 import com.nexo.tts.feature.models.ModelsViewModel
 import com.nexo.tts.feature.models.VoicePickerBottomSheet
 import com.nexo.tts.feature.settings.OnlineConfigScreen
+import com.nexo.tts.feature.settings.PronunciationDictionaryScreen
 import com.nexo.tts.feature.settings.SettingsScreen
 import com.nexo.tts.feature.settings.SettingsViewModel
 import com.nexo.tts.feature.studio.StudioScreen
@@ -75,6 +77,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteModels
 @Serializable data object RouteOnlineConfig
 @Serializable data object RouteSettings
+@Serializable data object RoutePronunciationDict
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,7 +142,8 @@ private fun NexoTtsAppRoot(
   val backStack by navController.currentBackStackEntryAsState()
   val currentDest = backStack?.destination
 
-  val factory = remember(container) {
+  val appContext = LocalContext.current.applicationContext
+  val factory = remember(container, appContext) {
     object : ViewModelProvider.Factory {
       @Suppress("UNCHECKED_CAST")
       override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
@@ -147,10 +151,20 @@ private fun NexoTtsAppRoot(
           settingsRepository = container.settingsRepository,
           modelRepository = container.modelRepository,
           libraryRepository = container.libraryRepository,
+          documentTextExtractor = container.documentTextExtractor,
+          documentSessionRepository = container.documentSessionRepository,
           onlineTtsRepository = container.onlineTtsRepository,
           inferenceExecutor = container.inferenceExecutor,
           audioPlayer = container.audioPlayer,
           cacheDir = container.cacheDir,
+          onReaderPlaybackActiveChanged = { active ->
+            val svcIntent = Intent(appContext, com.example.service.NexoPlaybackService::class.java)
+            if (active) {
+              runCatching { androidx.core.content.ContextCompat.startForegroundService(appContext, svcIntent) }
+            } else {
+              runCatching { appContext.stopService(svcIntent) }
+            }
+          },
         ) as T
         modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(
           repository = container.libraryRepository,
@@ -257,6 +271,7 @@ private fun NexoTtsAppRoot(
                 onOpenVoicePicker = { showVoicePicker = true },
                 onOpenModels = { navController.navigate(RouteModels) },
                 onOpenOnlineConfig = { navController.navigate(RouteOnlineConfig) },
+                onOpenPronunciationDict = { navController.navigate(RoutePronunciationDict) },
               )
             }
             composable<RouteLibrary> {
@@ -290,6 +305,13 @@ private fun NexoTtsAppRoot(
                 onNavigateBack = { navController.popBackStack() },
                 onOpenModels = { navController.navigate(RouteModels) },
                 onOpenOnlineConfig = { navController.navigate(RouteOnlineConfig) },
+                onOpenPronunciationDict = { navController.navigate(RoutePronunciationDict) },
+              )
+            }
+            composable<RoutePronunciationDict> {
+              PronunciationDictionaryScreen(
+                viewModel = settingsVm,
+                onNavigateBack = { navController.popBackStack() },
               )
             }
           }

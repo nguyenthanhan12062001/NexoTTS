@@ -2,7 +2,9 @@ package com.nexo.tts.core.data
 
 import android.content.Context
 import android.net.Uri
+import com.nexo.tts.core.model.AudioExportFormat
 import com.nexo.tts.core.model.AudioLibraryItem
+import com.nexo.tts.core.nativetts.WavToM4aConverter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,13 +95,32 @@ class LibraryRepository(private val context: Context) {
     }
   }
 
-  suspend fun exportToUri(item: AudioLibraryItem, destUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+  suspend fun exportToUri(
+    item: AudioLibraryItem,
+    destUri: Uri,
+    format: AudioExportFormat = AudioExportFormat.WAV,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
       val src = File(item.filePath)
       check(src.isFile) { "Source audio file is missing." }
-      context.contentResolver.openOutputStream(destUri)?.use { out ->
-        src.inputStream().use { input -> input.copyTo(out) }
-      } ?: error("Cannot write to selected destination.")
+      when (format) {
+        AudioExportFormat.WAV -> {
+          context.contentResolver.openOutputStream(destUri)?.use { out ->
+            src.inputStream().use { input -> input.copyTo(out) }
+          } ?: error("Cannot write to selected destination.")
+        }
+        AudioExportFormat.M4A -> {
+          val tempM4a = File.createTempFile("nexo_export_", ".m4a", context.cacheDir)
+          try {
+            WavToM4aConverter.convert(src, tempM4a)
+            context.contentResolver.openOutputStream(destUri)?.use { out ->
+              tempM4a.inputStream().use { input -> input.copyTo(out) }
+            } ?: error("Cannot write to selected destination.")
+          } finally {
+            tempM4a.delete()
+          }
+        }
+      }
       Unit
     }
   }

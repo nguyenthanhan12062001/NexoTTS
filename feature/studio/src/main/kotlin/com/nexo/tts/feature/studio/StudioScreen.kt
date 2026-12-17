@@ -31,10 +31,12 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -99,6 +101,7 @@ fun StudioScreen(
   onOpenVoicePicker: () -> Unit,
   onOpenModels: () -> Unit,
   onOpenOnlineConfig: () -> Unit,
+  onOpenPronunciationDict: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,16 +120,7 @@ fun StudioScreen(
 
   val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) {
-      scope.launch {
-        val loaded = withContext(Dispatchers.IO) {
-          runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-          }.getOrNull()
-        }
-        if (!loaded.isNullOrBlank()) {
-          viewModel.onTextChanged(loaded)
-        }
-      }
+      viewModel.importDocumentFromUri(uri)
     }
   }
 
@@ -190,6 +184,34 @@ fun StudioScreen(
         isOnline = state.isOnlineMode,
         onSelectOnline = viewModel::onSelectOnlineMode,
       )
+
+      if (state.isExtractingDocument) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.reader_importing), style = MaterialTheme.typography.labelLarge)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+          }
+        }
+      }
+
+      val docFinishedMsg = stringResource(R.string.reader_finished_notice)
+      val sleepExpiredMsg = stringResource(R.string.reader_sleep_expired)
+      state.documentSession?.let { docSession ->
+        DocumentReaderCard(
+          session = docSession,
+          isReading = state.isReadingDocument,
+          sleepTimer = state.sleepTimer,
+          onTogglePlayPause = { viewModel.toggleDocumentReading(docFinishedMsg) },
+          onPrevChunk = { viewModel.stepDocumentChunk(-1, docFinishedMsg) },
+          onNextChunk = { viewModel.stepDocumentChunk(1, docFinishedMsg) },
+          onSelectSleepMinutes = { mins -> viewModel.setSleepTimerMinutes(mins, sleepExpiredMsg) },
+          onCloseDocument = viewModel::closeDocumentSession,
+        )
+      }
 
       // Wide text editor surface
       Surface(
@@ -259,10 +281,29 @@ fun StudioScreen(
                 Icon(Icons.Outlined.ContentPaste, contentDescription = stringResource(R.string.cd_paste))
               }
               IconButton(
-                onClick = { txtPicker.launch(arrayOf("text/plain", "text/*")) },
+                onClick = {
+                  txtPicker.launch(
+                    arrayOf(
+                      "text/plain",
+                      "text/markdown",
+                      "application/epub+zip",
+                      "application/pdf",
+                      "text/*",
+                      "application/octet-stream",
+                    ),
+                  )
+                },
                 modifier = Modifier.testTag("studio_open_txt_button"),
               ) {
-                Icon(Icons.Outlined.FolderOpen, contentDescription = stringResource(R.string.cd_open_file))
+                Icon(Icons.Outlined.FolderOpen, contentDescription = stringResource(R.string.reader_import_doc))
+              }
+              val readerDefaultTitle = stringResource(R.string.reader_card_title)
+              IconButton(
+                onClick = { viewModel.loadCurrentTextAsDocument(readerDefaultTitle) },
+                enabled = state.text.isNotBlank(),
+                modifier = Modifier.testTag("studio_load_reader_button"),
+              ) {
+                Icon(Icons.Outlined.MenuBook, contentDescription = stringResource(R.string.reader_load_from_editor))
               }
             }
             IconButton(
@@ -427,6 +468,38 @@ fun StudioScreen(
                   onSelectClonedVoice = viewModel::onSelectVoice,
                   onDeleteClonedVoice = viewModel::deleteClonedVoice,
                 )
+              }
+
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .clickable(onClick = onOpenPronunciationDict)
+                  .padding(vertical = 4.dp)
+                  .testTag("studio_pronunciation_dict_row"),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  Icons.Filled.Spellcheck,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(stringResource(R.string.settings_pronunciation_title), style = MaterialTheme.typography.titleSmall)
+                  Text(
+                    text = if (state.activePronunciationRulesCount == 0) {
+                      stringResource(R.string.settings_pronunciation_subtitle_empty)
+                    } else {
+                      stringResource(R.string.settings_pronunciation_subtitle_count, state.activePronunciationRulesCount)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
               }
 
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

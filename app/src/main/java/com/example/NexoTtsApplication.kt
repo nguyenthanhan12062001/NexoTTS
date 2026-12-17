@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.work.Configuration
+import com.nexo.tts.core.data.DocumentSessionRepository
+import com.nexo.tts.core.data.DocumentTextExtractor
 import com.nexo.tts.core.data.LibraryRepository
 import com.nexo.tts.core.data.ModelRepository
 import com.nexo.tts.core.data.OnlineTtsRepository
@@ -40,6 +42,8 @@ class AppContainer(context: Context) {
   )
   val modelRepository = ModelRepository(appContext)
   val libraryRepository = LibraryRepository(appContext)
+  val documentTextExtractor = DocumentTextExtractor(appContext)
+  val documentSessionRepository = DocumentSessionRepository(appContext)
   val onlineTtsRepository = OnlineTtsRepository()
   val updateRepository = UpdateRepository()
   val inferenceExecutor = NativeInferenceExecutor(appContext)

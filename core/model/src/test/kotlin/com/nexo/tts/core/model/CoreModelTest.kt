@@ -85,4 +85,36 @@ class CoreModelTest {
     assertTrue(chunks[0].text.contains("2026-09-02"))
     assertFalse(chunks[0].text.contains("nghìn"))
   }
+
+  @Test
+  fun `pronunciation rule applier matches whole words longest first and protects en and emotion tags`() {
+    val rules = listOf(
+      PronunciationRule(id = "1", source = "AI", replacement = "ây ai", isEnabled = true, matchWholeWord = true, caseSensitive = true),
+      PronunciationRule(id = "2", source = "Open AI", replacement = "âu pần ây ai", isEnabled = true, matchWholeWord = true, caseSensitive = false),
+      PronunciationRule(id = "3", source = "API", replacement = "ây pi ai", isEnabled = true, matchWholeWord = true, caseSensitive = false),
+      PronunciationRule(id = "4", source = "disabled", replacement = "no", isEnabled = false),
+    )
+
+    val input = "Open AI có API mới, ai cũng dùng AI <|emotion_1|> <en>API AI</en> và disabled."
+    val out = PronunciationRuleApplier.apply(input, rules)
+
+    assertTrue(out.contains("âu pần ây ai có ây pi ai mới"))
+    assertTrue(out.contains("ai cũng dùng ây ai"))
+    assertTrue(out.contains("<|emotion_1|>"))
+    assertTrue(out.contains("<en>API AI</en>"))
+    assertTrue(out.contains("disabled."))
+  }
+
+  @Test
+  fun `document session clamps index and reports progress accurately`() {
+    val session = DocumentSession(
+      id = "doc1",
+      title = "Book",
+      sourceType = DocumentSourceType.EPUB,
+      chunks = listOf("Ch1", "Ch2", "Ch3", "Ch4"),
+      currentChunkIndex = 10,
+    )
+    assertEquals(3, session.clampedChunkIndex)
+    assertEquals(1.0f, session.progressFraction, 0.001f)
+  }
 }

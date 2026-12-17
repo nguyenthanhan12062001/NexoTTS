@@ -183,4 +183,53 @@
     <string name="fgs_channel_name">Speech Synthesis &amp; Playback</string>
     <string name="fgs_notification_title">NexoTTS is generating speech</string>
     <string name="fgs_notification_body">Running offline synthesis in background</string>
+
+    <!-- Pronunciation Dictionary -->
+    <string name="title_pronunciation_dict">Pronunciation Dictionary</string>
+    <string name="settings_pronunciation_title">Pronunciation dictionary</string>
+    <string name="settings_pronunciation_subtitle_empty">Override how words, names, or acronyms are read</string>
+    <string name="settings_pronunciation_subtitle_count">%1$d active rule(s)</string>
+    <string name="dict_banner_desc">Words matching a rule are replaced before speech synthesis (e.g., API → ây pi ai, NexoTTS → nếch xô ti ti ét).</string>
+    <string name="dict_search_hint">Search rules…</string>
+    <string name="dict_add_rule">Add rule</string>
+    <string name="dict_edit_rule">Edit rule</string>
+    <string name="dict_load_presets">Load presets</string>
+    <string name="dict_presets_added">Added %1$d sample rule(s)</string>
+    <string name="dict_presets_already_added">All sample presets are already in your dictionary.</string>
+    <string name="dict_empty_title">No pronunciation rules yet</string>
+    <string name="dict_empty_body">Add custom replacements for brand names, abbreviations, or foreign terms.</string>
+    <string name="dict_source_label">Word or abbreviation</string>
+    <string name="dict_source_hint">e.g. API or TP.HCM</string>
+    <string name="dict_replacement_label">Spoken as</string>
+    <string name="dict_replacement_hint">e.g. ây pi ai</string>
+    <string name="dict_whole_word">Match whole word</string>
+    <string name="dict_case_sensitive">Case sensitive</string>
+    <string name="dict_badge_whole">Whole word</string>
+    <string name="dict_badge_substr">Substring</string>
+    <string name="dict_badge_case">Exact case</string>
+
+    <!-- Document Reader, Sleep Timer & M4A Export -->
+    <string name="reader_card_title">Long Document Reader</string>
+    <string name="reader_import_doc">Import EPUB / PDF / TXT</string>
+    <string name="reader_importing">Extracting document text…</string>
+    <string name="reader_load_from_editor">Read current text</string>
+    <string name="reader_progress_format">Segment %1$d / %2$d · %3$d%%</string>
+    <string name="reader_play_resume">Resume</string>
+    <string name="reader_play_start">Read aloud</string>
+    <string name="reader_prev_chunk">Previous segment</string>
+    <string name="reader_next_chunk">Next segment</string>
+    <string name="reader_clear_doc">Close document</string>
+    <string name="reader_finished_notice">Finished reading document.</string>
+    <string name="reader_sleep_timer">Sleep timer</string>
+    <string name="reader_sleep_off">Off</string>
+    <string name="reader_sleep_minutes">%1$d min</string>
+    <string name="reader_sleep_remaining">Sleep in %1$s</string>
+    <string name="reader_sleep_expired">Playback stopped by sleep timer.</string>
+    <string name="export_format_title">Choose export format</string>
+    <string name="export_format_wav">WAV (Lossless)</string>
+    <string name="export_format_wav_desc">Uncompressed PCM audio, fastest export</string>
+    <string name="export_format_m4a">M4A (AAC)</string>
+    <string name="export_format_m4a_desc">Compact high-compatibility audio file</string>
+    <string name="library_exporting_m4a">Encoding M4A…</string>
+    <string name="library_export_failed">Export failed: %1$s</string>
 </resources>
