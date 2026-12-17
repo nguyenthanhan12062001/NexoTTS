@@ -67,6 +67,7 @@ class ModelRepository(private val context: Context) {
     val lexicon = dir.listFiles()?.firstOrNull { it.name.startsWith("lexicon") && it.name.endsWith(".txt") }
     val voices = dir.listFiles()?.firstOrNull { it.name == "voices.bin" }
     val espeak = File(dir, "espeak-ng-data").takeIf { it.isDirectory }
+      ?: File(context.filesDir, "espeak-ng-data").takeIf { it.isDirectory }
     val codec = dir.listFiles()?.firstOrNull { it.name.contains("codec") && it.name.endsWith(".onnx") }
 
     return ResolvedModelPaths(

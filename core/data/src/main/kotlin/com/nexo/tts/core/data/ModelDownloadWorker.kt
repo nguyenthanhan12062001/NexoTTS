@@ -7,6 +7,7 @@ import androidx.work.workDataOf
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
@@ -22,6 +23,11 @@ class ModelDownloadWorker(
     val spec = ModelCatalog.findModel(modelId)
       ?: return Result.failure(workDataOf(KEY_ERROR to "Unknown model id: $modelId"))
 
+    // Ensure shared espeak-ng-data is provisioned for offline TTS engines (Piper / Kokoro)
+    if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER || spec.engine == com.nexo.tts.core.model.EngineType.KOKORO) {
+      runCatching { ensureEspeakData(applicationContext) }
+    }
+
     val modelDir = File(applicationContext.filesDir, "models/$modelId").apply { mkdirs() }
     val totalExpected = spec.files.sumOf { it.bytes.coerceAtLeast(1L) }
     var completedBeforeCurrent = 0L
@@ -36,10 +42,19 @@ class ModelDownloadWorker(
         }
 
         val part = File(modelDir, "${artifact.relativePath}.part")
-        val request = Request.Builder().url(artifact.downloadUrl).build()
+        val request = Request.Builder()
+          .url(artifact.downloadUrl)
+          .header("User-Agent", "NexoTTS-Android-App")
+          .build()
+
         client.newCall(request).execute().use { response ->
           check(response.isSuccessful) { "HTTP ${response.code} downloading ${artifact.relativePath}" }
           val body = checkNotNull(response.body) { "Empty body for ${artifact.relativePath}" }
+          val contentType = response.header("Content-Type").orEmpty()
+          if (contentType.contains("text/html", ignoreCase = true)) {
+            error("Download URL for ${artifact.relativePath} returned HTML instead of binary (check Hugging Face LFS link).")
+          }
+
           val contentLen = body.contentLength().takeIf { it > 0L } ?: artifact.bytes
           var downloadedFile = 0L
           var lastTick = 0L
@@ -87,6 +102,51 @@ class ModelDownloadWorker(
       Result.success()
     } catch (e: Exception) {
       Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Model download failed")))
+    }
+  }
+
+  private fun ensureEspeakData(context: Context) {
+    val espeakDir = File(context.filesDir, "espeak-ng-data")
+    val okFile = File(espeakDir, ".ok")
+    if (okFile.isFile) return
+    espeakDir.mkdirs()
+
+    val zipUrl = "https://github.com/csukuangfj/espeak-ng-data/archive/refs/heads/master.zip"
+    val zipFile = File(context.cacheDir, "espeak-ng-data-master.zip")
+    try {
+      val req = Request.Builder()
+        .url(zipUrl)
+        .header("User-Agent", "NexoTTS-Android-App")
+        .build()
+      client.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return
+        resp.body?.byteStream()?.use { input ->
+          zipFile.outputStream().use { output -> input.copyTo(output) }
+        }
+      }
+
+      ZipInputStream(zipFile.inputStream()).use { zis ->
+        var entry = zis.nextEntry
+        while (entry != null) {
+          val name = entry.name
+          val subPath = name.substringAfter('/', "")
+          if (subPath.isNotBlank()) {
+            val dest = File(espeakDir, subPath)
+            if (entry.isDirectory) {
+              dest.mkdirs()
+            } else {
+              dest.parentFile?.mkdirs()
+              dest.outputStream().use { out -> zis.copyTo(out) }
+            }
+          }
+          entry = zis.nextEntry
+        }
+      }
+      okFile.writeText("ok")
+    } catch (_: Exception) {
+      // Ignore if offline; fallback handled gracefully
+    } finally {
+      zipFile.delete()
     }
   }
 

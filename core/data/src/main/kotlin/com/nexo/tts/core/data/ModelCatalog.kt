@@ -14,22 +14,28 @@ object ModelCatalog {
       languageCode = "vi",
       languageLabel = "Tiếng Việt",
       description = "Fast VITS neural voice optimized for Vietnamese CPU inference.",
-      downloadSizeBytes = 64_000_000L,
-      installedSizeBytes = 72_000_000L,
+      downloadSizeBytes = 64_500_000L,
+      installedSizeBytes = 73_000_000L,
       sampleRateHz = 22050,
       supportsNoiseControl = true,
       files = listOf(
         ModelArtifactFile(
           relativePath = "vi_VN-vais1000-medium.onnx",
-          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx",
+          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx?download=true",
           sha256 = "",
           bytes = 63_200_000L,
         ),
         ModelArtifactFile(
           relativePath = "vi_VN-vais1000-medium.onnx.json",
-          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json",
+          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json?download=true",
           sha256 = "",
           bytes = 12_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "tokens.txt",
+          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/tokens.txt?download=true",
+          sha256 = "",
+          bytes = 5_000L,
         ),
       ),
       defaultVoices = listOf(
@@ -53,22 +59,28 @@ object ModelCatalog {
       languageCode = "en",
       languageLabel = "English (US)",
       description = "Lightweight English VITS model for rapid offline reading.",
-      downloadSizeBytes = 63_500_000L,
-      installedSizeBytes = 70_000_000L,
+      downloadSizeBytes = 64_000_000L,
+      installedSizeBytes = 71_000_000L,
       sampleRateHz = 22050,
       supportsNoiseControl = true,
       files = listOf(
         ModelArtifactFile(
           relativePath = "en_US-lessac-medium.onnx",
-          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx?download=true",
           sha256 = "",
           bytes = 63_200_000L,
         ),
         ModelArtifactFile(
           relativePath = "en_US-lessac-medium.onnx.json",
-          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json?download=true",
           sha256 = "",
           bytes = 12_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "tokens.txt",
+          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/tokens.txt?download=true",
+          sha256 = "",
+          bytes = 5_000L,
         ),
       ),
       defaultVoices = listOf(
@@ -92,16 +104,28 @@ object ModelCatalog {
       languageCode = "en",
       languageLabel = "English / Multi",
       description = "Expressive StyleTTS2 multi-voice model via sherpa-onnx.",
-      downloadSizeBytes = 285_000_000L,
-      installedSizeBytes = 330_000_000L,
+      downloadSizeBytes = 290_000_000L,
+      installedSizeBytes = 340_000_000L,
       sampleRateHz = 24000,
       supportsStyleSpeaker = true,
       files = listOf(
         ModelArtifactFile(
           relativePath = "model.onnx",
-          downloadUrl = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx",
+          downloadUrl = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx?download=true",
           sha256 = "",
           bytes = 180_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "tokens.txt",
+          downloadUrl = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/tokens.txt?download=true",
+          sha256 = "",
+          bytes = 5_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "voices.bin",
+          downloadUrl = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/voices.bin?download=true",
+          sha256 = "",
+          bytes = 50_000_000L,
         ),
       ),
       defaultVoices = listOf(
@@ -143,7 +167,7 @@ object ModelCatalog {
       files = listOf(
         ModelArtifactFile(
           relativePath = "model.onnx",
-          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/model.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/model.onnx?download=true",
           sha256 = "",
           bytes = 280_000_000L,
         ),
@@ -177,13 +201,13 @@ object ModelCatalog {
       files = listOf(
         ModelArtifactFile(
           relativePath = "vieneu-v3-turbo-q8_0.gguf",
-          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo-GGUF/resolve/main/vieneu-v3-turbo-q8_0.gguf",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo-GGUF/resolve/main/vieneu-v3-turbo-q8_0.gguf?download=true",
           sha256 = "",
           bytes = 188_000_000L,
         ),
         ModelArtifactFile(
           relativePath = "codec.onnx",
-          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo-GGUF/resolve/main/codec.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo-GGUF/resolve/main/codec.onnx?download=true",
           sha256 = "",
           bytes = 57_000_000L,
         ),
