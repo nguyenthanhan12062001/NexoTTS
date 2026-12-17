@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,8 +47,9 @@ import com.nexo.tts.core.model.HardwareCapabilities
 import com.nexo.tts.core.model.UpdateCheckResult
 import com.nexo.tts.core.nativetts.PlaybackUiState
 import com.nexo.tts.core.ui.R
+import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 @Composable
 fun OfflineOnlineSegmentedSwitch(
@@ -130,7 +130,11 @@ fun VoiceParameterSliderRow(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(label, style = MaterialTheme.typography.bodyMedium)
-      Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+      Text(
+        text = valueText,
+        style = NexoMonoTextStyle,
+        color = MaterialTheme.colorScheme.primary,
+      )
     }
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -190,12 +194,21 @@ fun MiniAudioPlayerBar(
           )
         }
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = playback.title.ifBlank { stringResource(R.string.studio_result_ready) },
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            if (playback.currentFilePath != null) {
+              EqualizerPulseIcon(isPlaying = playback.isPlaying)
+            }
+            Text(
+              text = playback.title.ifBlank { stringResource(R.string.studio_result_ready) },
+              style = MaterialTheme.typography.titleSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+          }
           if (playback.subtitle.isNotBlank()) {
             Text(
               text = playback.subtitle,
@@ -218,17 +231,26 @@ fun MiniAudioPlayerBar(
         }
       }
       if (playback.durationMs > 0L) {
-        Slider(
-          value = playback.progress,
-          onValueChange = { fraction -> onSeekTo((fraction * playback.durationMs).roundToInt().toLong()) },
-          modifier = Modifier.fillMaxWidth().height(24.dp),
+        InteractiveWaveformSeekBar(
+          progress = playback.progress,
+          onSeekFraction = { fraction -> onSeekTo((fraction.toDouble() * playback.durationMs).roundToLong()) },
+          isPlaying = playback.isPlaying,
+          filePathHint = playback.currentFilePath,
         )
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text(formatDurationMs(playback.positionMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(formatDurationMs(playback.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(
+            text = formatDurationMs(playback.positionMs),
+            style = NexoMonoTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = formatDurationMs(playback.durationMs),
+            style = NexoMonoTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       } else {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

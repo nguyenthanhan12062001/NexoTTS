@@ -17,6 +17,10 @@ import kotlin.concurrent.write
 class SeaG2pPhonemizer(
   private val dict: SeapPhonemeDict,
 ) {
+  init {
+    SeaViTechnical.initNormDict(dict)
+  }
+
   private data class Token(
     var lang: String,
     val content: String,

@@ -4,6 +4,8 @@ import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.ModelArtifactFile
 import com.nexo.tts.core.model.TtsModelSpec
 import com.nexo.tts.core.model.VoiceProfile
+import com.nexo.tts.core.nativetts.VieNeuVoiceStore
+import java.text.Normalizer
 
 object ModelCatalog {
   val offlineModels: List<TtsModelSpec> = listOf(
@@ -574,41 +576,241 @@ object ModelCatalog {
       ),
     ),
     TtsModelSpec(
+      id = "vieneu-v3-turbo-onnx-fp32",
+      name = "VieNeu-TTS v3 Turbo 48kHz (ONNX FP32)",
+      engine = EngineType.VIENEU_TURBO_ONNX,
+      languageCode = "vi",
+      languageLabel = "Tiếng Việt / EN",
+      description = "Full-precision FP32 ONNX backbone (~650 MB) + MOSS Audio Tokenizer Nano 48kHz codec (streaming 25-frame decode <= 2GB RAM), sea-g2p + emotion cues, 25 curated presets, and offline Voice Cloning.",
+      downloadSizeBytes = 790_000_000L,
+      installedSizeBytes = 840_000_000L,
+      sampleRateHz = 48000,
+      supportsVoiceCloning = true,
+      supportsStyleSpeaker = true,
+      maxSpeakerId = 24,
+      isAvailable = true,
+      requiresLocalImport = false,
+      files = listOf(
+        ModelArtifactFile(
+          relativePath = "vieneu_prefill.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_prefill.onnx?download=true",
+          sha256 = "",
+          bytes = 1_500_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "vieneu_decode_step.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_decode_step.onnx?download=true",
+          sha256 = "",
+          bytes = 1_500_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "vieneu_acoustic_cached.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_acoustic_cached.onnx?download=true",
+          sha256 = "",
+          bytes = 500_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "vieneu_backbone_shared.data",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_backbone_shared.data?download=true",
+          sha256 = "",
+          bytes = 530_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "vieneu_v3_heads.npz",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/vieneu_v3_heads.npz?download=true",
+          sha256 = "",
+          bytes = 55_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "config.json",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/config.json?download=true",
+          sha256 = "",
+          bytes = 2_200L,
+        ),
+        ModelArtifactFile(
+          relativePath = "tokenizer.json",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/onnx_update/tokenizer.json?download=true",
+          sha256 = "",
+          bytes = 16_000L,
+          optional = true,
+        ),
+        ModelArtifactFile(
+          relativePath = "moss_audio_tokenizer_decode_step.onnx",
+          downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/moss_audio_tokenizer_decode_step.onnx?download=true",
+          sha256 = "",
+          bytes = 4_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "moss_audio_tokenizer_decode_shared.data",
+          downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/moss_audio_tokenizer_decode_shared.data?download=true",
+          sha256 = "",
+          bytes = 55_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "codec_browser_onnx_meta.json",
+          downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/codec_browser_onnx_meta.json?download=true",
+          sha256 = "",
+          bytes = 8_000L,
+          optional = true,
+        ),
+        ModelArtifactFile(
+          relativePath = "moss_audio_tokenizer_encode.onnx",
+          downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/moss_audio_tokenizer_encode.onnx?download=true",
+          sha256 = "",
+          bytes = 3_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "moss_audio_tokenizer_encode.data",
+          downloadUrl = "https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX/resolve/main/moss_audio_tokenizer_encode.data?download=true",
+          sha256 = "",
+          bytes = 55_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "speaker_encoder.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/speaker_encoder.onnx?download=true",
+          sha256 = "",
+          bytes = 28_303_423L,
+        ),
+        ModelArtifactFile(
+          relativePath = "denoiser.onnx",
+          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/resolve/main/denoiser.onnx?download=true",
+          sha256 = "",
+          bytes = 42_661_414L,
+          optional = true,
+          fallbackUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Nano/resolve/main/denoiser.onnx?download=true",
+        ),
+        ModelArtifactFile(
+          relativePath = "voices_v3_turbo.json",
+          downloadUrl = "https://raw.githubusercontent.com/pnnbao97/VieNeu-TTS/main/src/vieneu/assets/voices_v3_turbo.json",
+          sha256 = "",
+          bytes = 200_000L,
+          optional = true,
+        ),
+        ModelArtifactFile(
+          relativePath = "sea_g2p.bin",
+          downloadUrl = "https://raw.githubusercontent.com/pnnbao97/sea-g2p/main/python/sea_g2p/sea_g2p.bin",
+          sha256 = "",
+          bytes = 5_000_000L,
+        ),
+      ),
+      defaultVoices = buildTurboOnnxPresetVoices(),
+    ),
+    TtsModelSpec(
       id = "vieneu-v3-turbo",
-      name = "VieNeu-TTS v3 Turbo (GGUF + Vulkan)",
+      name = "VieNeu-TTS v3 Turbo (GGUF BF16 · Vulkan)",
       engine = EngineType.VIENEU_TURBO,
       languageCode = "vi",
       languageLabel = "Tiếng Việt / EN",
-      description = "131M Qwen GGUF + 48kHz Audio Codec supporting Vulkan GPU and voice cloning.",
-      downloadSizeBytes = 245_000_000L,
-      installedSizeBytes = 270_000_000L,
+      description = "131M Qwen GGUF BF16 (~292 MB) + MOSS Audio Tokenizer Nano 48kHz codec, sea-g2p normalization, mmap loading & Vulkan GPU offload. Import local .gguf + codec .onnx files.",
+      downloadSizeBytes = 354_000_000L,
+      installedSizeBytes = 385_000_000L,
       sampleRateHz = 48000,
-      supportsVoiceCloning = false,
+      supportsVoiceCloning = true,
       supportsStyleSpeaker = true,
-      isAvailable = false,
+      maxSpeakerId = 10,
+      isAvailable = true,
+      requiresLocalImport = true,
       files = listOf(
         ModelArtifactFile(
-          relativePath = "vieneu-v3-turbo-q8_0.gguf",
-          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo-GGUF/resolve/main/vieneu-v3-turbo-q8_0.gguf?download=true",
+          relativePath = "vieneu-v3-turbo-bf16.gguf",
+          downloadUrl = "",
           sha256 = "",
-          bytes = 188_000_000L,
+          bytes = 292_000_000L,
         ),
         ModelArtifactFile(
-          relativePath = "codec.onnx",
-          downloadUrl = "https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo-GGUF/resolve/main/codec.onnx?download=true",
+          relativePath = "moss_audio_tokenizer_nano_codec.onnx",
+          downloadUrl = "",
           sha256 = "",
           bytes = 57_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "sea_g2p.bin",
+          downloadUrl = "https://raw.githubusercontent.com/pnnbao97/sea-g2p/main/python/sea_g2p/sea_g2p.bin",
+          sha256 = "",
+          bytes = 5_000_000L,
+          optional = true,
+        ),
+        ModelArtifactFile(
+          relativePath = "voices_turbo.json",
+          downloadUrl = "",
+          sha256 = "",
+          bytes = 1_000_000L,
+          optional = true,
+        ),
+        ModelArtifactFile(
+          relativePath = "denoiser.onnx",
+          downloadUrl = "",
+          sha256 = "",
+          bytes = 42_661_414L,
+          optional = true,
         ),
       ),
       defaultVoices = listOf(
         VoiceProfile(
           id = "vieneu_turbo_studio",
           modelId = "vieneu-v3-turbo",
-          name = "VieNeu Turbo 48kHz",
+          name = "VieNeu Turbo BF16 (48kHz)",
           languageCode = "vi",
-          languageLabel = "Tiếng Việt",
+          languageLabel = "Tiếng Việt / EN",
           gender = "Nữ",
-          styleTag = "48kHz · Voice Cloning",
+          styleTag = "48kHz · BF16 · MOSS · Vulkan",
+          engine = EngineType.VIENEU_TURBO,
+          speakerId = 0,
+        ),
+      ),
+    ),
+    TtsModelSpec(
+      id = "vieneu-v3-600m-gguf",
+      name = "VieNeu-TTS Large ~600MB (GGUF · Vulkan)",
+      engine = EngineType.VIENEU_TURBO,
+      languageCode = "vi",
+      languageLabel = "Tiếng Việt / EN",
+      description = "High-capacity ~600 MB GGUF (Q8_0/BF16) + MOSS 48kHz codec foundation with mmap streaming, progressive Vulkan layer offload & KV speaker prefix reuse. Import local .gguf + codec .onnx.",
+      downloadSizeBytes = 662_000_000L,
+      installedSizeBytes = 710_000_000L,
+      sampleRateHz = 48000,
+      supportsVoiceCloning = true,
+      supportsStyleSpeaker = true,
+      maxSpeakerId = 10,
+      isAvailable = true,
+      requiresLocalImport = true,
+      files = listOf(
+        ModelArtifactFile(
+          relativePath = "model.gguf",
+          downloadUrl = "",
+          sha256 = "",
+          bytes = 600_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "moss_audio_tokenizer_nano_codec.onnx",
+          downloadUrl = "",
+          sha256 = "",
+          bytes = 57_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "sea_g2p.bin",
+          downloadUrl = "https://raw.githubusercontent.com/pnnbao97/sea-g2p/main/python/sea_g2p/sea_g2p.bin",
+          sha256 = "",
+          bytes = 5_000_000L,
+          optional = true,
+        ),
+        ModelArtifactFile(
+          relativePath = "voices_turbo.json",
+          downloadUrl = "",
+          sha256 = "",
+          bytes = 1_000_000L,
+          optional = true,
+        ),
+      ),
+      defaultVoices = listOf(
+        VoiceProfile(
+          id = "vieneu_600m_studio",
+          modelId = "vieneu-v3-600m-gguf",
+          name = "VieNeu Large 600MB (48kHz)",
+          languageCode = "vi",
+          languageLabel = "Tiếng Việt / EN",
+          gender = "Nữ",
+          styleTag = "48kHz · 600MB GGUF · Vulkan",
           engine = EngineType.VIENEU_TURBO,
           speakerId = 0,
         ),
@@ -660,4 +862,58 @@ object ModelCatalog {
   }
 
   fun findModel(modelId: String): TtsModelSpec? = offlineModels.firstOrNull { it.id == modelId }
+
+  private fun buildTurboOnnxPresetVoices(): List<VoiceProfile> {
+    val loaded = VieNeuVoiceStore.loadTurboPresets()
+    val sorted = loaded.sortedEntries()
+    if (sorted.isEmpty()) {
+      return listOf(
+        VoiceProfile(
+          id = "vieneu_turbo_onnx_hai_dang",
+          modelId = "vieneu-v3-turbo-onnx-fp32",
+          name = "⭐ Hải Đăng",
+          languageCode = "vi",
+          languageLabel = "Tiếng Việt · 48kHz",
+          gender = "Nam",
+          styleTag = "Nam · Bắc · Phong cách tự nhiên",
+          engine = EngineType.VIENEU_TURBO_ONNX,
+          speakerId = 0,
+          presetKey = "Hải Đăng",
+        ),
+      )
+    }
+    return sorted.mapIndexed { idx, entry ->
+      val genderLabel = when (entry.gender.lowercase()) {
+        "male", "nam" -> "Nam"
+        "female", "nữ", "nu" -> "Nữ"
+        else -> "Đa dạng"
+      }
+      val displayName = if (entry.featuredRank != null) "⭐ ${entry.name}" else entry.name
+      val tag = entry.description.ifBlank {
+        listOfNotNull(genderLabel, entry.region.takeIf { it.isNotBlank() }, "ONNX FP32 48kHz")
+          .joinToString(" · ")
+      }
+      VoiceProfile(
+        id = "vieneu_turbo_onnx_${slugifyVoiceName(entry.name)}",
+        modelId = "vieneu-v3-turbo-onnx-fp32",
+        name = displayName,
+        languageCode = "vi",
+        languageLabel = "Tiếng Việt · 48kHz",
+        gender = genderLabel,
+        styleTag = tag,
+        engine = EngineType.VIENEU_TURBO_ONNX,
+        speakerId = idx,
+        presetKey = entry.name,
+      )
+    }
+  }
+
+  private fun slugifyVoiceName(name: String): String {
+    val noDiacritics = Normalizer.normalize(name, Normalizer.Form.NFD)
+      .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+      .replace('đ', 'd')
+      .replace('Đ', 'd')
+      .lowercase()
+    return noDiacritics.replace(Regex("""[^a-z0-9]+"""), "_").trim('_').ifEmpty { "voice" }
+  }
 }

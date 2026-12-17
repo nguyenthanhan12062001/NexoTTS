@@ -3,14 +3,17 @@ package com.nexo.tts.feature.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -71,22 +74,64 @@ fun OnlineConfigScreen(
       )
     },
   ) { innerPadding ->
-    Column(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
-        .padding(16.dp)
-        .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+        .padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
     ) {
-      OnlineProviderType.entries.forEach { provider ->
-        val saved = state.settings.onlineConfigs[provider]
-          ?: OnlineProviderConfig(provider = provider)
-        OnlineProviderCard(
-          config = saved,
-          isTesting = state.testingProvider == provider,
-          onSaveAndTest = viewModel::saveAndTestOnlineConfig,
-        )
+      val useTwoCols = maxWidth >= 720.dp
+
+      if (useTwoCols) {
+        val rows = OnlineProviderType.entries.chunked(2)
+        Column(
+          modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          rows.forEach { rowProviders ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              rowProviders.forEach { provider ->
+                val saved = state.settings.onlineConfigs[provider]
+                  ?: OnlineProviderConfig(provider = provider)
+                OnlineProviderCard(
+                  config = saved,
+                  isTesting = state.testingProvider == provider,
+                  onSaveAndTest = viewModel::saveAndTestOnlineConfig,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              if (rowProviders.size == 1) {
+                Spacer(Modifier.weight(1f))
+              }
+            }
+          }
+        }
+      } else {
+        Column(
+          modifier = Modifier
+            .widthIn(max = 680.dp)
+            .fillMaxSize()
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          OnlineProviderType.entries.forEach { provider ->
+            val saved = state.settings.onlineConfigs[provider]
+              ?: OnlineProviderConfig(provider = provider)
+            OnlineProviderCard(
+              config = saved,
+              isTesting = state.testingProvider == provider,
+              onSaveAndTest = viewModel::saveAndTestOnlineConfig,
+            )
+          }
+        }
       }
     }
   }
@@ -97,6 +142,7 @@ private fun OnlineProviderCard(
   config: OnlineProviderConfig,
   isTesting: Boolean,
   onSaveAndTest: (OnlineProviderConfig) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   var apiKey by remember(config.apiKey) { mutableStateOf(config.apiKey) }
   var modelName by remember(config.modelName) { mutableStateOf(config.modelName) }
@@ -106,7 +152,7 @@ private fun OnlineProviderCard(
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
   ) {
     Column(
       modifier = Modifier.padding(14.dp),
@@ -162,7 +208,7 @@ private fun OnlineProviderCard(
       Button(
         onClick = { onSaveAndTest(config.copy(apiKey = apiKey, modelName = modelName)) },
         enabled = !isTesting && apiKey.isNotBlank(),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
       ) {
         if (isTesting) {
           CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)

@@ -220,34 +220,61 @@ class StudioViewModel(
   ) {
     val cleanName = voiceName.trim()
     if (cleanName.isEmpty()) return
-    val paths = modelRepository.resolvePaths("vieneu-v3-nano")
-    if (paths == null || !modelRepository.isModelInstalled("vieneu-v3-nano")) {
+
+    val selectedEngine = uiState.value.selectedVoice.engine
+    val turboId = "vieneu-v3-turbo-onnx-fp32"
+    val nanoId = "vieneu-v3-nano"
+    val turboInstalled = modelRepository.isModelInstalled(turboId)
+    val nanoInstalled = modelRepository.isModelInstalled(nanoId)
+
+    val targetModelId = when {
+      selectedEngine == EngineType.VIENEU_TURBO_ONNX -> turboId
+      selectedEngine == EngineType.VIENEU_NANO -> nanoId
+      turboInstalled -> turboId
+      nanoInstalled -> nanoId
+      else -> turboId
+    }
+
+    val paths = modelRepository.resolvePaths(targetModelId)
+    if (paths == null || !modelRepository.isModelInstalled(targetModelId)) {
       snackbarFlow.value = missingModelMessage
       return
     }
     viewModelScope.launch {
       isEnrollingVoiceFlow.value = true
       try {
-        val record = inferenceExecutor.enrollVieNeuVoice(
-          modelDir = paths.modelDir,
-          audioUri = audioUri,
-          voiceName = cleanName,
-          gender = gender,
-          denoise = denoise,
-          cloningDir = modelRepository.voiceCloningRefDir(),
-        )
+        val (newVoiceId, newPresetKey, savedName) = if (targetModelId == turboId) {
+          val record = inferenceExecutor.enrollVieNeuTurboVoice(
+            modelDir = paths.modelDir,
+            audioUri = audioUri,
+            voiceName = cleanName,
+            gender = gender,
+            denoise = denoise,
+            cloningDir = modelRepository.voiceCloningRefDir(),
+          )
+          Triple("clone_turbo_${record.id}", "clone_turbo:${record.id}", record.name)
+        } else {
+          val record = inferenceExecutor.enrollVieNeuVoice(
+            modelDir = paths.modelDir,
+            audioUri = audioUri,
+            voiceName = cleanName,
+            gender = gender,
+            denoise = denoise,
+            cloningDir = modelRepository.voiceCloningRefDir(),
+          )
+          Triple("clone_${record.id}", "clone:${record.id}", record.name)
+        }
         val refreshed = modelRepository.listClonedVoices()
         clonedVoicesFlow.value = refreshed
-        val newVoiceId = "clone_${record.id}"
         settingsRepository.setOnlineMode(false)
         settingsRepository.setSelectedVoice(newVoiceId)
         settingsRepository.setSynthesisParams(
           latestSettings.synthesisParams.copy(
             speakerId = 0,
-            voicePresetKey = "clone:${record.id}",
+            voicePresetKey = newPresetKey,
           ),
         )
-        snackbarFlow.value = String.format(successTemplate, record.name)
+        snackbarFlow.value = String.format(successTemplate, savedName)
       } catch (t: Throwable) {
         if (t is CancellationException) throw t
         snackbarFlow.value = t.message ?: "Voice cloning failed."
@@ -263,7 +290,9 @@ class StudioViewModel(
       val refreshed = modelRepository.listClonedVoices()
       clonedVoicesFlow.value = refreshed
       if (latestSettings.selectedVoiceId == voice.id) {
-        val fallback = ModelCatalog.allVoices().firstOrNull { it.modelId == "vieneu-v3-nano" }
+        val fallback = ModelCatalog.allVoices().firstOrNull { it.modelId == voice.modelId }
+          ?: ModelCatalog.allVoices().firstOrNull { it.modelId == "vieneu-v3-turbo-onnx-fp32" }
+          ?: ModelCatalog.allVoices().firstOrNull { it.modelId == "vieneu-v3-nano" }
           ?: ModelCatalog.allVoices().first()
         onSelectVoice(fallback)
       }

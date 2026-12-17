@@ -92,6 +92,6 @@ class ModelsViewModel(
 fun EngineType.groupRank(): Int = when (this) {
   EngineType.PIPER -> 0
   EngineType.KOKORO -> 1
-  EngineType.VIENEU_NANO, EngineType.VIENEU_TURBO -> 2
+  EngineType.VIENEU_NANO, EngineType.VIENEU_TURBO, EngineType.VIENEU_TURBO_ONNX -> 2
   EngineType.ONLINE -> 3
 }

@@ -234,6 +234,110 @@ class VieNeuComponentsTest {
     assertEquals("<|emotion_1|> tʰo1j.", g2p.phonemizeChunk("<|emotion_1|> thôi."))
   }
 
+  @Test
+  fun `vieNeuTurboTokenizer encodes Vietnamese IPA, emotion tags, and punctuation without unk`() {
+    val tokenizer = VieNeuTurboTokenizer.fromBundledResource()
+    val ids = tokenizer.encode("<|emotion_1|> sˈin1 tʃˈaːw2 kˈaːk3 bˈaːn5.")
+    assertTrue(ids.isNotEmpty())
+    assertEquals(9, ids.first()) // <|emotion_1|> == 9 in tokenizer_v3_turbo.json
+    assertFalse(ids.contains(43)) // no <|unk|>
+    assertTrue(tokenizer.encode("").isEmpty())
+  }
+
+  @Test
+  fun `vieNeuTurboUtils validates repetition window, frame cap, babble guard, codec pad, speaker anchor, and sampling`() {
+    val hist = RepetitionHistory(nChannels = 2, window = 3)
+    hist[0].add(10)
+    hist[0].add(20)
+    hist[0].add(30)
+    assertEquals(setOf(10, 20, 30), hist[0].uniqueCodes())
+    hist[0].add(40)
+    assertEquals(setOf(20, 30, 40), hist[0].uniqueCodes())
+
+    assertEquals(1, VieNeuTurboUtils.syllableCount("sˈin1"))
+    assertEquals(2, VieNeuTurboUtils.syllableCount("sˈin1 tʃˈaːw2"))
+    assertEquals(VieNeuTurboUtils.SINGLE_WORD_MAX_FRAMES, VieNeuTurboUtils.maxExpectedFrames("<|emotion_1|>"))
+    assertEquals(VieNeuTurboUtils.SINGLE_WORD_MAX_FRAMES, VieNeuTurboUtils.maxExpectedFrames("sˈin1"))
+    assertEquals(18, VieNeuTurboUtils.maxExpectedFrames("sˈin1 tʃˈaːw2"))
+
+    val cleanWav = FloatArray(VieNeuTurboUtils.SAMPLE_RATE / 2) { i ->
+      (0.3 * sin(2.0 * PI * 180.0 * i / VieNeuTurboUtils.SAMPLE_RATE)).toFloat()
+    }
+    val singleWordEval = VieNeuTurboUtils.babbleSuspect(
+      wav = cleanWav,
+      sr = VieNeuTurboUtils.SAMPLE_RATE,
+      phonemes = "sˈin1",
+      capFrames = VieNeuTurboUtils.SINGLE_WORD_MAX_FRAMES,
+      nFrames = 6,
+    )
+    assertFalse(singleWordEval.suspect)
+
+    val padded = VieNeuTurboUtils.padToCodecFrame(FloatArray(4000), VieNeuTurboUtils.SAMPLE_RATE)
+    assertEquals(VieNeuTurboUtils.CODEC_SAMPLES_PER_FRAME * 2, padded.size)
+
+    val codesWithArtifact = listOf(intArrayOf(12, 34), intArrayOf(VieNeuTurboUtils.ENCODER_PAD_CODE, 99))
+    val stripped = VieNeuTurboUtils.stripEncoderPadFrame(codesWithArtifact)!!
+    assertEquals(1, stripped.size)
+    assertEquals(12, stripped[0][0])
+
+    val anchor = VieNeuTurboUtils.speakerAnchor(
+      speakerEmb = FloatArray(4) { (it + 1).toFloat() },
+      xvecW = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f),
+      xvecB = floatArrayOf(0f, 0f),
+      lnW = floatArrayOf(1f, 1f),
+      lnB = floatArrayOf(0f, 0f),
+      lnEps = 1e-5f,
+      hiddenSize = 2,
+      spkDim = 4,
+    )
+    assertEquals(2, anchor.size)
+    assertEquals(-1.0f, anchor[0], 1e-3f)
+    assertEquals(1.0f, anchor[1], 1e-3f)
+
+    val logits = floatArrayOf(1.0f, 5.0f, 2.0f)
+    val rng = java.util.Random(42L)
+    assertEquals(1, VieNeuTurboUtils.sampleLogits(logits, 0f, 25, 0.95f, 1.0f, null, rng))
+    assertEquals(2, VieNeuTurboUtils.sampleLogits(logits, 0f, 25, 0.95f, 3.0f, setOf(1), rng))
+  }
+
+  @Test
+  fun `vieNeuVoiceStore loads curated Turbo presets and manages Turbo cloned voices`() {
+    val loaded = VieNeuVoiceStore.loadTurboPresets(null)
+    assertEquals(25, loaded.voices.size)
+    assertEquals("Hải Đăng", loaded.defaultVoice)
+    assertEquals("Hải Đăng", loaded.resolveName("Minh Quân"))
+    val sorted = loaded.sortedEntries()
+    assertEquals("Adam bựa", sorted.first().name)
+    assertEquals(1, sorted.first().featuredRank)
+
+    val dir = File(System.getProperty("java.io.tmpdir"), "nexo_turbo_clone_test_${System.nanoTime()}")
+    try {
+      val spk = FloatArray(VieNeuVoiceStore.SPEAKER_EMB_DIM) { (it % 5) * 0.2f }
+      val codes = listOf(IntArray(16) { it * 10 }, IntArray(16) { it * 5 + 1 })
+      val saved = VieNeuVoiceStore.saveClonedTurboVoice(
+        cloningDir = dir,
+        name = "Giọng Turbo Test",
+        gender = "Nam",
+        speakerEmb = spk,
+        codes = codes,
+      )
+      val listed = VieNeuVoiceStore.listClonedTurboVoices(dir)
+      assertEquals(1, listed.size)
+      assertEquals(saved.id, listed.first().id)
+
+      val voiceData = VieNeuVoiceStore.loadClonedTurboVoice(dir, "clone_turbo:${saved.id}")
+      assertNotNull(voiceData)
+      assertEquals("Giọng Turbo Test", voiceData!!.name)
+      assertEquals(2, voiceData.codes!!.size)
+      assertEquals(spk[3], voiceData.speakerEmb[3], 1e-5f)
+
+      assertTrue(VieNeuVoiceStore.deleteClonedVoice(dir, "clone_turbo_${saved.id}"))
+      assertTrue(VieNeuVoiceStore.listClonedTurboVoices(dir).isEmpty())
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
   private fun buildNpyV1Float32(values: FloatArray, shapeTuple: String): ByteArray {
     val rawHeader = "{'descr': '<f4', 'fortran_order': False, 'shape': $shapeTuple, }"
     val padLen = (16 - ((10 + rawHeader.length + 1) % 16)) % 16

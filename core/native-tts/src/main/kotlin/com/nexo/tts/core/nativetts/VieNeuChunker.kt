@@ -1,6 +1,5 @@
 package com.nexo.tts.core.nativetts
 
-import com.nexo.tts.core.model.VietnameseTextNormalizer
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -28,7 +27,6 @@ object VieNeuChunker {
   private val reTokenKeepEn = Regex("""<en>.*?</en>|\S+""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
   private val reEmotionSplit = Regex("""(\[[^\]]+\]|<\|emotion_\d+\|>)""")
   private val reEmotionToken = Regex("""<\|emotion_\d+\|>""")
-  private val reEnProtect = Regex("""<en>.*?</en>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
   private val emotionTagToK = mapOf(
     "chuckle" to 1, "cười" to 1, "cuoi" to 1,
@@ -116,33 +114,8 @@ object VieNeuChunker {
     return "<|emotion_$k|>"
   }
 
-  private fun encodeAlphaMask(index: Int): String {
-    var n = index
-    val sb = StringBuilder()
-    repeat(4) {
-      sb.append(('A'.code + (n % 26)).toChar())
-      n /= 26
-    }
-    return "ZXENSPAN${sb}ZX"
-  }
-
   private fun normalizeSentenceClean(sentence: String): String {
-    // Preserve explicit <en>...</en> spans while normalizing Vietnamese numbers/dates/units
-    val savedEn = ArrayList<String>()
-    val masks = ArrayList<String>()
-    val masked = reEnProtect.replace(sentence) { m ->
-      val idx = savedEn.size
-      val token = encodeAlphaMask(idx)
-      savedEn.add(m.value)
-      masks.add(token)
-      token
-    }
-    val cleaned = VietnameseTextNormalizer.normalize(SeaG2pMarkdown.stripMarkdown(masked))
-    var out = cleaned
-    for (i in savedEn.indices) {
-      out = out.replace(masks[i], savedEn[i])
-    }
-    return out.replace(Regex("""[ \t\u00A0]+"""), " ").trim()
+    return SeaViNormalizer.normalize(sentence, puncNorm = false)
   }
 
   private fun normalizeSentenceKeepCues(sentence: String): String {

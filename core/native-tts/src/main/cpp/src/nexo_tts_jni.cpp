@@ -338,6 +338,13 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeReleaseModel(JNIEnv*, job
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeActiveBackendName(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    const std::string name = g_active_engine ? g_active_engine->activeBackendName() : "";
+    return env->NewStringUTF(name.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeLastError(JNIEnv* env, jobject) {
     const std::string err = getLastError();
     return env->NewStringUTF(err.c_str());

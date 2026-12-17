@@ -5,13 +5,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,10 +56,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.tts.core.data.ModelInstallState
-import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.ModelInstallStatus
 import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.formatFileSize
+import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,39 +112,80 @@ fun ModelsScreen(
       )
     },
   ) { innerPadding ->
-    LazyColumn(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
-        .padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+        .padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
     ) {
-      grouped.forEach { (rank, itemsInGroup) ->
-        item(key = "header_$rank") {
-          val titleRes = when (rank) {
-            0 -> R.string.models_group_piper
-            1 -> R.string.models_group_kokoro
-            else -> R.string.models_group_vieneu
-          }
-          Text(
-            text = stringResource(titleRes),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 6.dp),
-          )
-        }
+      val useTwoCols = maxWidth >= 720.dp
 
-        items(itemsInGroup, key = { it.spec.id }) { item ->
-          ModelCard(
-            item = item,
-            onDownload = { viewModel.downloadModel(item.spec.id) },
-            onCancel = { viewModel.cancelDownload(item.spec.id) },
-            onImportLocal = {
-              importTargetModelId = item.spec.id
-              modelFilePicker.launch(arrayOf("*/*"))
-            },
-            onDelete = { deleteTarget = item },
-          )
+      LazyColumn(
+        modifier = Modifier
+          .widthIn(max = 1120.dp)
+          .fillMaxSize()
+          .padding(horizontal = if (useTwoCols) 20.dp else 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        grouped.forEach { (rank, itemsInGroup) ->
+          item(key = "header_$rank") {
+            val titleRes = when (rank) {
+              0 -> R.string.models_group_piper
+              1 -> R.string.models_group_kokoro
+              else -> R.string.models_group_vieneu
+            }
+            Text(
+              text = stringResource(titleRes),
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(top = 6.dp),
+            )
+          }
+
+          if (useTwoCols) {
+            val rows = itemsInGroup.chunked(2)
+            items(rows, key = { row -> "row_" + row.joinToString("_") { it.spec.id } }) { rowItems ->
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                rowItems.forEach { item ->
+                  ModelCard(
+                    item = item,
+                    fillHeight = true,
+                    onDownload = { viewModel.downloadModel(item.spec.id) },
+                    onCancel = { viewModel.cancelDownload(item.spec.id) },
+                    onImportLocal = {
+                      importTargetModelId = item.spec.id
+                      modelFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onDelete = { deleteTarget = item },
+                    modifier = Modifier
+                      .weight(1f)
+                      .fillMaxHeight(),
+                  )
+                }
+                if (rowItems.size == 1) {
+                  Spacer(Modifier.weight(1f))
+                }
+              }
+            }
+          } else {
+            items(itemsInGroup, key = { it.spec.id }) { item ->
+              ModelCard(
+                item = item,
+                onDownload = { viewModel.downloadModel(item.spec.id) },
+                onCancel = { viewModel.cancelDownload(item.spec.id) },
+                onImportLocal = {
+                  importTargetModelId = item.spec.id
+                  modelFilePicker.launch(arrayOf("*/*"))
+                },
+                onDelete = { deleteTarget = item },
+              )
+            }
+          }
         }
       }
     }
@@ -167,15 +216,18 @@ private fun ModelCard(
   onCancel: () -> Unit,
   onImportLocal: () -> Unit,
   onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
+  fillHeight: Boolean = false,
 ) {
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
   ) {
     Column(
-      modifier = Modifier.padding(14.dp),
+      modifier = (if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+        .padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
@@ -187,7 +239,7 @@ private fun ModelCard(
           Text(item.spec.name, style = MaterialTheme.typography.titleSmall)
           Text(
             text = "${item.spec.languageLabel} · ~${formatFileSize(item.spec.downloadSizeBytes)} · ${item.spec.sampleRateHz / 1000}kHz",
-            style = MaterialTheme.typography.bodySmall,
+            style = NexoMonoTextStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
@@ -200,8 +252,18 @@ private fun ModelCard(
 
       Text(item.spec.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+      if (item.spec.requiresLocalImport && item.status != ModelInstallStatus.INSTALLED) {
+        Text(
+          text = stringResource(R.string.models_local_import_hint),
+          style = NexoMonoTextStyle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
       val statusLabel = when (item.status) {
-        ModelInstallStatus.NOT_INSTALLED -> stringResource(R.string.models_status_not_installed)
+        ModelInstallStatus.NOT_INSTALLED -> stringResource(
+          if (item.spec.requiresLocalImport) R.string.models_status_local_import_ready else R.string.models_status_not_installed,
+        )
         ModelInstallStatus.QUEUED -> stringResource(R.string.models_status_queued)
         ModelInstallStatus.DOWNLOADING -> stringResource(
           R.string.models_status_downloading,
@@ -224,27 +286,39 @@ private fun ModelCard(
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
       }
 
+      if (fillHeight) {
+        Spacer(Modifier.weight(1f))
+      }
+
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (item.status) {
           ModelInstallStatus.NOT_INSTALLED, ModelInstallStatus.FAILED, ModelInstallStatus.PAUSED -> {
-            Button(onClick = onDownload) {
-              Icon(Icons.Filled.Download, contentDescription = null)
-              Spacer(Modifier.width(6.dp))
-              Text(stringResource(R.string.action_download))
-            }
-            OutlinedButton(onClick = onImportLocal) {
-              Text(stringResource(R.string.action_import_files))
+            if (item.spec.requiresLocalImport) {
+              Button(onClick = onImportLocal, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.FolderOpen, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.action_import_gguf_codec))
+              }
+            } else {
+              Button(onClick = onDownload, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Filled.Download, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.action_download))
+              }
+              OutlinedButton(onClick = onImportLocal, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.action_import_files))
+              }
             }
           }
           ModelInstallStatus.QUEUED, ModelInstallStatus.DOWNLOADING -> {
-            OutlinedButton(onClick = onCancel) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
               Icon(Icons.Filled.Close, contentDescription = null)
               Spacer(Modifier.width(6.dp))
               Text(stringResource(R.string.action_cancel))
             }
           }
           ModelInstallStatus.INSTALLED -> {
-            OutlinedButton(onClick = onImportLocal) {
+            OutlinedButton(onClick = onImportLocal, modifier = Modifier.heightIn(min = 48.dp)) {
               Text(stringResource(R.string.action_import_files))
             }
           }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
@@ -240,13 +239,25 @@ private fun NexoTtsAppRoot(
           NavigationRail {
             NavigationRailItem(
               selected = isStudio || currentDest == null,
-              onClick = { navController.navigate(RouteStudio) { launchSingleTop = true } },
+              onClick = {
+                navController.navigate(RouteStudio) {
+                  popUpTo(RouteStudio) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
+                }
+              },
               icon = { Icon(if (isStudio) Icons.Filled.Home else Icons.Outlined.Home, contentDescription = null) },
               label = { Text(stringResource(R.string.nav_studio)) },
             )
             NavigationRailItem(
               selected = isLibrary,
-              onClick = { navController.navigate(RouteLibrary) { launchSingleTop = true } },
+              onClick = {
+                navController.navigate(RouteLibrary) {
+                  popUpTo(RouteStudio) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
+                }
+              },
               icon = { Icon(if (isLibrary) Icons.Filled.Folder else Icons.Outlined.Folder, contentDescription = null) },
               label = { Text(stringResource(R.string.nav_library)) },
             )
@@ -260,7 +271,7 @@ private fun NexoTtsAppRoot(
           NavHost(
             navController = navController,
             startDestination = RouteStudio,
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
           ) {
             composable<RouteStudio> {
               StudioScreen(

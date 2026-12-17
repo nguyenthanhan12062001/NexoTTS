@@ -104,89 +104,154 @@ internal fun VieNeuNanoControls(
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    Text(
-      text = stringResource(R.string.control_voice_cloning),
-      style = MaterialTheme.typography.titleSmall,
+    VoiceCloningPanel(
+      clonedVoices = clonedVoices.filter { it.engine == com.nexo.tts.core.model.EngineType.VIENEU_NANO },
+      selectedVoiceId = selectedVoiceId,
+      isEnrollingVoice = isEnrollingVoice,
+      onPickAudioForCloning = onPickAudioForCloning,
+      onSelectClonedVoice = onSelectClonedVoice,
+      onDeleteClonedVoice = onDeleteClonedVoice,
     )
+  }
+}
 
-    if (isEnrollingVoice) {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+@Composable
+internal fun VieNeuTurboOnnxControls(
+  clonedVoices: List<VoiceProfile>,
+  selectedVoiceId: String,
+  isEnrollingVoice: Boolean,
+  onPickAudioForCloning: () -> Unit,
+  onSelectClonedVoice: (VoiceProfile) -> Unit,
+  onDeleteClonedVoice: (VoiceProfile) -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(
+      modifier = Modifier.fillMaxWidth(),
+      shape = RoundedCornerShape(12.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerLow,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+      Column(
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
         Text(
-          text = stringResource(R.string.clone_enrolling_progress),
-          style = MaterialTheme.typography.bodySmall,
+          text = stringResource(R.string.turbo_onnx_info_label),
+          style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = stringResource(R.string.turbo_onnx_emotion_hint),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }
 
-    OutlinedButton(
-      onClick = onPickAudioForCloning,
-      enabled = !isEnrollingVoice,
-      modifier = Modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .testTag("studio_enroll_clone_button"),
-    ) {
-      Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(8.dp))
-      Text(stringResource(R.string.control_pick_cloning_wav))
-    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    if (clonedVoices.isEmpty()) {
+    VoiceCloningPanel(
+      clonedVoices = clonedVoices.filter { it.engine == com.nexo.tts.core.model.EngineType.VIENEU_TURBO_ONNX },
+      selectedVoiceId = selectedVoiceId,
+      isEnrollingVoice = isEnrollingVoice,
+      onPickAudioForCloning = onPickAudioForCloning,
+      onSelectClonedVoice = onSelectClonedVoice,
+      onDeleteClonedVoice = onDeleteClonedVoice,
+    )
+  }
+}
+
+@Composable
+private fun VoiceCloningPanel(
+  clonedVoices: List<VoiceProfile>,
+  selectedVoiceId: String,
+  isEnrollingVoice: Boolean,
+  onPickAudioForCloning: () -> Unit,
+  onSelectClonedVoice: (VoiceProfile) -> Unit,
+  onDeleteClonedVoice: (VoiceProfile) -> Unit,
+) {
+  Text(
+    text = stringResource(R.string.control_voice_cloning),
+    style = MaterialTheme.typography.titleSmall,
+  )
+
+  if (isEnrollingVoice) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
       Text(
-        text = stringResource(R.string.clone_empty_list),
+        text = stringResource(R.string.clone_enrolling_progress),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.primary,
       )
-    } else {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        clonedVoices.forEach { voice ->
-          val isSelected = voice.id == selectedVoiceId
-          Surface(
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 48.dp)
-              .clickable { onSelectClonedVoice(voice) }
-              .testTag("studio_cloned_voice_${voice.id}"),
-            shape = RoundedCornerShape(12.dp),
-            color = if (isSelected) {
-              MaterialTheme.colorScheme.primaryContainer
-            } else {
-              MaterialTheme.colorScheme.surfaceContainerLow
-            },
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    }
+  }
+
+  OutlinedButton(
+    onClick = onPickAudioForCloning,
+    enabled = !isEnrollingVoice,
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp)
+      .testTag("studio_enroll_clone_button"),
+  ) {
+    Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(stringResource(R.string.control_pick_cloning_wav))
+  }
+
+  if (clonedVoices.isEmpty()) {
+    Text(
+      text = stringResource(R.string.clone_empty_list),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  } else {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      clonedVoices.forEach { voice ->
+        val isSelected = voice.id == selectedVoiceId
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { onSelectClonedVoice(voice) }
+            .testTag("studio_cloned_voice_${voice.id}"),
+          shape = RoundedCornerShape(12.dp),
+          color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+          } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+          },
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Row(
-              modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
+            Column(modifier = Modifier.weight(1f)) {
+              Text(voice.name, style = MaterialTheme.typography.bodyMedium)
+              Text(
+                text = "${voice.gender} · ${stringResource(R.string.clone_badge)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            if (isSelected) {
+              Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            IconButton(
+              onClick = { onDeleteClonedVoice(voice) },
+              modifier = Modifier.testTag("studio_delete_clone_${voice.id}"),
             ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(voice.name, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                  text = "${voice.gender} · ${stringResource(R.string.clone_badge)}",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-              if (isSelected) {
-                Icon(
-                  imageVector = Icons.Filled.CheckCircle,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
-              IconButton(
-                onClick = { onDeleteClonedVoice(voice) },
-                modifier = Modifier.testTag("studio_delete_clone_${voice.id}"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.DeleteOutline,
-                  contentDescription = stringResource(R.string.action_delete),
-                  tint = MaterialTheme.colorScheme.error,
-                )
-              }
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = MaterialTheme.colorScheme.error,
+              )
             }
           }
         }

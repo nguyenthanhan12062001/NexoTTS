@@ -12,16 +12,40 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexo.tts.core.model.AppThemeMode
+import com.nexo.tts.core.ui.R
+
+val SpaceGroteskFontFamily = FontFamily(
+  Font(R.font.space_grotesk, FontWeight.Normal),
+)
+
+val PlusJakartaSansFontFamily = FontFamily(
+  Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+)
+
+val JetBrainsMonoFontFamily = FontFamily(
+  Font(R.font.jetbrains_mono, FontWeight.Normal),
+)
+
+val NexoMonoTextStyle = TextStyle(
+  fontFamily = JetBrainsMonoFontFamily,
+  fontWeight = FontWeight.Normal,
+  fontSize = 12.sp,
+  lineHeight = 16.sp,
+  fontFeatureSettings = "tnum",
+)
 
 data class NexoExtendedColors(
   val success: Color,
   val warning: Color,
   val subtleDivider: Color,
+  val waveActive: Color,
+  val waveInactive: Color,
 )
 
 val LocalNexoColors = staticCompositionLocalOf {
@@ -29,6 +53,8 @@ val LocalNexoColors = staticCompositionLocalOf {
     success = Color(0xFF43845C),
     warning = Color(0xFFC58A36),
     subtleDivider = Color(0xFFE6E8E2),
+    waveActive = Color(0xFF527A62),
+    waveInactive = Color(0xFFCED6CE),
   )
 }
 
@@ -83,53 +109,80 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 val NexoTypography = Typography(
+  displaySmall = TextStyle(
+    fontFamily = SpaceGroteskFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 30.sp,
+    lineHeight = 36.sp,
+    letterSpacing = (-0.25).sp,
+  ),
+  headlineMedium = TextStyle(
+    fontFamily = SpaceGroteskFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 26.sp,
+    lineHeight = 32.sp,
+    letterSpacing = (-0.2).sp,
+  ),
   headlineSmall = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 22.sp,
     lineHeight = 28.sp,
+    letterSpacing = (-0.15).sp,
+  ),
+  titleLarge = TextStyle(
+    fontFamily = SpaceGroteskFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 19.sp,
+    lineHeight = 26.sp,
   ),
   titleMedium = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 17.sp,
     lineHeight = 24.sp,
   ),
   titleSmall = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 15.sp,
     lineHeight = 20.sp,
   ),
   bodyLarge = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = PlusJakartaSansFontFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 15.sp,
     lineHeight = 22.sp,
   ),
   bodyMedium = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = PlusJakartaSansFontFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 14.sp,
     lineHeight = 20.sp,
   ),
   bodySmall = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = PlusJakartaSansFontFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 12.sp,
     lineHeight = 16.sp,
   ),
   labelLarge = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = PlusJakartaSansFontFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 14.sp,
     lineHeight = 20.sp,
   ),
   labelMedium = TextStyle(
-    fontFamily = FontFamily.SansSerif,
+    fontFamily = PlusJakartaSansFontFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 12.sp,
     lineHeight = 16.sp,
+  ),
+  labelSmall = TextStyle(
+    fontFamily = PlusJakartaSansFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 11.sp,
+    lineHeight = 14.sp,
   ),
 )
 
@@ -154,12 +207,16 @@ fun NexoTtsTheme(
       success = Color(0xFF69AE82),
       warning = Color(0xFFE0A956),
       subtleDivider = Color(0xFF2B312C),
+      waveActive = Color(0xFF7BA98C),
+      waveInactive = Color(0xFF344239),
     )
   } else {
     NexoExtendedColors(
       success = Color(0xFF43845C),
       warning = Color(0xFFC58A36),
       subtleDivider = Color(0xFFE6E8E2),
+      waveActive = Color(0xFF527A62),
+      waveInactive = Color(0xFFCFD8D0),
     )
   }
 

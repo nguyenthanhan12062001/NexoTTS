@@ -290,7 +290,7 @@ object TokenEstimator {
         maxOf(words, ceil(trimmed.length * 0.78).toInt())
       }
       EngineType.VIENEU_NANO -> maxOf(words, ceil(words * 1.4).toInt())
-      EngineType.VIENEU_TURBO -> {
+      EngineType.VIENEU_TURBO, EngineType.VIENEU_TURBO_ONNX -> {
         // Autoregressive LLM text tokens + generated acoustic codec steps (~12 frames/word)
         maxOf(words, ceil(words * 1.45).toInt())
       }
@@ -307,7 +307,7 @@ object TokenEstimator {
 
   private fun unitLabelFor(engine: EngineType): String = when (engine) {
     EngineType.PIPER, EngineType.KOKORO -> "phoneme tokens"
-    EngineType.VIENEU_NANO, EngineType.VIENEU_TURBO -> "tokens"
+    EngineType.VIENEU_NANO, EngineType.VIENEU_TURBO, EngineType.VIENEU_TURBO_ONNX -> "tokens"
     EngineType.ONLINE -> "API tokens"
   }
 }

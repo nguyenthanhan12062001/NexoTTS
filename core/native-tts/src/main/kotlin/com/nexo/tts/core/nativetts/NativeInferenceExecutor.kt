@@ -53,6 +53,9 @@ class NativeInferenceExecutor(private val context: Context) {
   @Volatile
   private var cachedNanoEngine: VieNeuNanoEngine? = null
   private var cachedNanoDir: String? = null
+  @Volatile
+  private var cachedTurboEngine: VieNeuTurboOnnxEngine? = null
+  private var cachedTurboDir: String? = null
   private var cachedPhonemizer: SeaG2pPhonemizer? = null
   private var cachedDictPath: String? = null
 
@@ -63,10 +66,12 @@ class NativeInferenceExecutor(private val context: Context) {
   fun cancelCurrent() {
     NativeTtsBridge.nativeCancel()
     cachedNanoEngine?.cancel()
+    cachedTurboEngine?.cancel()
   }
 
   suspend fun release() = withContext(inferenceDispatcher) {
     releaseNanoLocked()
+    releaseTurboLocked()
     NativeTtsBridge.nativeReleaseModel()
   }
 
@@ -74,14 +79,19 @@ class NativeInferenceExecutor(private val context: Context) {
     runCatching { cachedNanoEngine?.release() }
     cachedNanoEngine = null
     cachedNanoDir = null
-    cachedPhonemizer = null
-    cachedDictPath = null
+  }
+
+  private fun releaseTurboLocked() {
+    runCatching { cachedTurboEngine?.release() }
+    cachedTurboEngine = null
+    cachedTurboDir = null
   }
 
   private fun getOrInitNanoLocked(modelDir: File, threads: Int): Pair<VieNeuNanoEngine, SeaG2pPhonemizer> {
     if (NativeTtsBridge.isLibraryLoaded) {
       NativeTtsBridge.nativeReleaseModel()
     }
+    releaseTurboLocked()
     val dirPath = modelDir.absolutePath
     val engine = if (cachedNanoEngine != null && cachedNanoDir == dirPath) {
       cachedNanoEngine!!
@@ -92,11 +102,37 @@ class NativeInferenceExecutor(private val context: Context) {
         cachedNanoDir = dirPath
       }
     }
+    val phonemizer = getOrInitPhonemizerLocked(modelDir)
+    engine.resetCancel()
+    return engine to phonemizer
+  }
+
+  private fun getOrInitTurboLocked(modelDir: File, threads: Int): Pair<VieNeuTurboOnnxEngine, SeaG2pPhonemizer> {
+    if (NativeTtsBridge.isLibraryLoaded) {
+      NativeTtsBridge.nativeReleaseModel()
+    }
+    releaseNanoLocked()
+    val dirPath = modelDir.absolutePath
+    val engine = if (cachedTurboEngine != null && cachedTurboDir == dirPath) {
+      cachedTurboEngine!!
+    } else {
+      releaseTurboLocked()
+      VieNeuTurboOnnxEngine(modelDir = modelDir, numThreads = threads).also {
+        cachedTurboEngine = it
+        cachedTurboDir = dirPath
+      }
+    }
+    val phonemizer = getOrInitPhonemizerLocked(modelDir)
+    engine.resetCancel()
+    return engine to phonemizer
+  }
+
+  private fun getOrInitPhonemizerLocked(modelDir: File): SeaG2pPhonemizer {
     val dictFile = File(modelDir, "sea_g2p.bin")
     require(dictFile.isFile && dictFile.length() > 32L) {
-      "Thiếu tệp từ điển sea_g2p.bin trong thư mục VieNeu Nano."
+      "Thiếu tệp từ điển sea_g2p.bin trong thư mục mô hình."
     }
-    val phonemizer = if (cachedPhonemizer != null && cachedDictPath == dictFile.absolutePath) {
+    return if (cachedPhonemizer != null && cachedDictPath == dictFile.absolutePath) {
       cachedPhonemizer!!
     } else {
       SeaG2pPhonemizer.load(dictFile).also {
@@ -104,8 +140,6 @@ class NativeInferenceExecutor(private val context: Context) {
         cachedDictPath = dictFile.absolutePath
       }
     }
-    engine.resetCancel()
-    return engine to phonemizer
   }
 
   private fun resolveVieNeuVoiceLocked(
@@ -143,6 +177,41 @@ class NativeInferenceExecutor(private val context: Context) {
     return nano.resolvePresetVoice(presetKey, params.speakerId)
   }
 
+  private fun resolveTurboVoiceLocked(
+    turbo: VieNeuTurboOnnxEngine,
+    params: TtsSynthesisParams,
+    modelDir: File,
+  ): VieNeuTurboVoiceData {
+    val cloningDir = File(context.filesDir, "voice_cloning_refs")
+    val presetKey = params.voicePresetKey
+    if (!presetKey.isNullOrBlank() && (presetKey.startsWith("clone_turbo:") || presetKey.startsWith("clone:"))) {
+      return VieNeuVoiceStore.loadClonedTurboVoice(cloningDir, presetKey)
+        ?: error("Không tìm thấy giọng nhân bản Turbo đã lưu ($presetKey).")
+    }
+
+    val refPath = params.referenceAudioPath
+    if (!refPath.isNullOrBlank()) {
+      val refFile = File(refPath)
+      if (refFile.isFile) {
+        if (refFile.name.endsWith(VieNeuVoiceStore.TURBO_CLONE_FILE_SUFFIX)) {
+          return VieNeuVoiceStore.loadClonedTurboVoice(refFile.parentFile ?: modelDir, refFile.absolutePath)
+            ?: error("Tệp giọng nhân bản Turbo không hợp lệ.")
+        }
+        val decoded = AudioSampleDecoder.decodeAndPreclean(refFile, maxSeconds = 12f)
+        val (spk, codes) = turbo.prepareReference(decoded, denoise = true)
+        return VieNeuTurboVoiceData(
+          name = refFile.nameWithoutExtension,
+          gender = "Đa dạng",
+          description = "Turbo 48kHz · Voice Cloning",
+          speakerEmb = spk,
+          codes = codes,
+        )
+      }
+    }
+
+    return turbo.resolvePresetVoice(presetKey, params.speakerId)
+  }
+
   suspend fun enrollVieNeuVoice(
     modelDir: File,
     audioUri: Uri,
@@ -162,6 +231,28 @@ class NativeInferenceExecutor(private val context: Context) {
       speakerEmb = spk,
       styleTokens = style,
       description = if (denoise) "Voice Cloning · Denoise" else "Voice Cloning · Offline",
+    )
+  }
+
+  suspend fun enrollVieNeuTurboVoice(
+    modelDir: File,
+    audioUri: Uri,
+    voiceName: String,
+    gender: String,
+    denoise: Boolean,
+    cloningDir: File,
+  ): ClonedTurboVoiceRecord = withContext(inferenceDispatcher) {
+    val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+    val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri, maxSeconds = 12f)
+    val (turbo, _) = getOrInitTurboLocked(modelDir, hw.recommendedThreads)
+    val (spk, codes) = turbo.prepareReference(decoded, denoise = denoise, useRefCodes = true)
+    VieNeuVoiceStore.saveClonedTurboVoice(
+      cloningDir = cloningDir,
+      name = voiceName,
+      gender = gender,
+      speakerEmb = spk,
+      codes = codes.orEmpty(),
+      description = if (denoise) "Turbo 48kHz · Cloning + Denoise" else "Turbo 48kHz · Voice Cloning",
     )
   }
 
@@ -194,12 +285,69 @@ class NativeInferenceExecutor(private val context: Context) {
       )
     }
 
+    if (model.engine == EngineType.VIENEU_TURBO_ONNX) {
+      return@withContext synthesizeTurboOnnxToWavLocked(
+        text = effectiveText,
+        paths = paths,
+        params = params,
+        hw = hw,
+        outputWavFile = outputWavFile,
+        streamToSpeaker = streamToSpeaker,
+        audioPlayer = audioPlayer,
+        onProgress = onProgress,
+      )
+    }
+
     if (!NativeTtsBridge.isLibraryLoaded) {
       throw IllegalStateException("Native C++ library (libnexo_tts.so) is not loaded on this device.")
     }
     releaseNanoLocked()
+    releaseTurboLocked()
 
-    val chunks = TextChunker.splitIntoChunks(effectiveText, languageCode = model.languageCode)
+    val isTurbo = model.engine == EngineType.VIENEU_TURBO
+    val turboPhonemizer: SeaG2pPhonemizer? = if (isTurbo) {
+      val codec = paths.codecFile
+      if (codec == null || !codec.isFile || codec.length() < 4096L) {
+        throw IllegalStateException("Missing MOSS Audio Tokenizer Nano 48kHz codec ONNX file for ${model.name}.")
+      }
+      val dictFile = File(paths.modelDir, "sea_g2p.bin")
+      if (dictFile.isFile && dictFile.length() > 32L) {
+        if (cachedPhonemizer != null && cachedDictPath == dictFile.absolutePath) {
+          cachedPhonemizer
+        } else {
+          SeaG2pPhonemizer.load(dictFile).also {
+            cachedPhonemizer = it
+            cachedDictPath = dictFile.absolutePath
+          }
+        }
+      } else {
+        null
+      }
+    } else {
+      null
+    }
+
+    val turboPlan = if (isTurbo) {
+      VieNeuChunker.normalizeToChunksWithGaps(effectiveText, maxChars = 160)
+    } else {
+      null
+    }
+    val turboGaps = ArrayList<VieNeuGapType?>()
+    val chunks = if (turboPlan != null) {
+      turboPlan.chunks.mapIndexedNotNull { idx, rawChunk ->
+        val prepared = turboPhonemizer?.phonemizeChunk(rawChunk) ?: SeaViNormalizer.normalize(rawChunk)
+        prepared.trim().takeIf { it.isNotEmpty() }?.let {
+          turboGaps.add(turboPlan.gaps.getOrNull(idx))
+          com.nexo.tts.core.model.TextChunk(
+            index = idx,
+            text = it,
+            estimatedTokens = TextChunker.estimateTextTokens(rawChunk),
+          )
+        }
+      }
+    } else {
+      TextChunker.splitIntoChunks(effectiveText, languageCode = model.languageCode)
+    }
     if (chunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
     }
@@ -216,8 +364,7 @@ class NativeInferenceExecutor(private val context: Context) {
 
     NativeTtsBridge.nativeBeginSession()
 
-    val wantGpu = model.engine == EngineType.VIENEU_TURBO &&
-      LocalAccelerationPolicy.useGpu(backendPreference, hw, model.engine)
+    val wantGpu = isTurbo && LocalAccelerationPolicy.useGpu(backendPreference, hw, model.engine)
     var activeGpu = wantGpu
     var audioEmitted = false
 
@@ -249,20 +396,37 @@ class NativeInferenceExecutor(private val context: Context) {
       }
     }
 
-    val backendLabel = when {
-      model.engine == EngineType.VIENEU_TURBO && activeGpu -> "GPU (Vulkan)"
-      else -> "CPU (${hw.recommendedThreads} threads)"
+    fun resolveBackendLabel(): String {
+      val nativeReported = NativeTtsBridge.nativeActiveBackendName().takeIf { it.isNotBlank() }
+      if (isTurbo && nativeReported != null) {
+        return nativeReported
+      }
+      return when {
+        isTurbo && activeGpu -> "Vulkan GPU + MOSS 48kHz"
+        isTurbo -> "CPU (${hw.recommendedThreads}T) + MOSS 48kHz"
+        else -> "CPU (${hw.recommendedThreads} threads)"
+      }
     }
 
+    var backendLabel = resolveBackendLabel()
+    val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
     val wavWriter = WavFileWriter(outputWavFile)
     var detectedSampleRate = model.sampleRateHz
     var totalSamples = 0L
     var totalTokens = 0
     var cancelled = false
+    var prevTurboPcm: FloatArray? = null
 
     try {
       for ((idx, chunk) in chunks.withIndex()) {
         onProgress(SynthesisProgress(idx, chunks.size, backendLabel))
+        val gapBeforeThisChunkSec = if (isTurbo && idx > 0 && pauseScale > 0f) {
+          (turboGaps.getOrNull(idx - 1)?.silenceSec ?: 0.50f) * pauseScale
+        } else {
+          0f
+        }
+        var gapEmittedForChunk = false
+
         val sink = object : NativeAudioSink {
           override fun onPcmChunk(samples: FloatArray, sampleRate: Int): Boolean {
             detectedSampleRate = sampleRate
@@ -270,8 +434,23 @@ class NativeInferenceExecutor(private val context: Context) {
             val scaled = if (params.volume == 1.0f) samples else FloatArray(samples.size) { i ->
               (samples[i] * params.volume).coerceIn(-1f, 1f)
             }
+            if (isTurbo && !gapEmittedForChunk && prevTurboPcm != null && gapBeforeThisChunkSec > 0f) {
+              gapEmittedForChunk = true
+              val padCount = VieNeuAudioDsp.pausePadSamples(prevTurboPcm!!, scaled, sampleRate, gapBeforeThisChunkSec)
+              if (padCount > 0) {
+                val silence = FloatArray(padCount)
+                wavWriter.appendFloatSamples(silence, sampleRate)
+                totalSamples += padCount
+                if (streamToSpeaker && audioPlayer != null) {
+                  audioPlayer.writeStreamingPcm(silence, sampleRate)
+                }
+              }
+            }
             wavWriter.appendFloatSamples(scaled, sampleRate)
             totalSamples += scaled.size
+            if (isTurbo) {
+              prevTurboPcm = scaled
+            }
             if (streamToSpeaker && audioPlayer != null) {
               audioPlayer.writeStreamingPcm(scaled, sampleRate)
             }
@@ -291,6 +470,7 @@ class NativeInferenceExecutor(private val context: Context) {
         if (rc < 0 && LocalAccelerationPolicy.retryOnCpu(activeGpu, audioEmitted, cancelled = false)) {
           activeGpu = false
           if (initNative(false)) {
+            backendLabel = resolveBackendLabel()
             rc = NativeTtsBridge.nativeSynthesizeChunk(
               text = chunk.text,
               speed = params.speed,
@@ -312,7 +492,7 @@ class NativeInferenceExecutor(private val context: Context) {
 
         totalTokens += chunk.estimatedTokens
 
-        if (idx < chunks.lastIndex && params.pauseMs > 0) {
+        if (!isTurbo && idx < chunks.lastIndex && params.pauseMs > 0) {
           val silenceSamples = ((detectedSampleRate * params.pauseMs) / 1000.0).roundToInt()
           if (silenceSamples > 0) {
             val silence = FloatArray(silenceSamples)
@@ -333,7 +513,7 @@ class NativeInferenceExecutor(private val context: Context) {
         durationMs = durationMs,
         sampleRateHz = detectedSampleRate,
         tokensProcessed = totalTokens,
-        backendUsed = if (activeGpu) "GPU (Vulkan)" else "CPU (${hw.recommendedThreads} threads)",
+        backendUsed = resolveBackendLabel(),
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
@@ -467,6 +647,138 @@ class NativeInferenceExecutor(private val context: Context) {
         cfg = params.cfg,
         sway = params.sway,
         speed = params.speed,
+        seed = 1234L + idx,
+      )
+      if (rawWav.isEmpty()) continue
+      val prev = prevChunkWav
+      if (prev != null && idx - 1 in plan.gaps.indices && pauseScale > 0f) {
+        val pad = VieNeuAudioDsp.pausePadSamples(prev, rawWav, sampleRate, plan.gaps[idx - 1].silenceSec * pauseScale)
+        if (pad > 0) {
+          if (!onChunk(FloatArray(pad), sampleRate)) break
+        }
+      }
+      prevChunkWav = rawWav
+      if (!onChunk(rawWav, sampleRate)) break
+    }
+  }
+
+  private fun synthesizeTurboOnnxToWavLocked(
+    text: String,
+    paths: ResolvedModelPaths,
+    params: TtsSynthesisParams,
+    hw: HardwareCapabilities,
+    outputWavFile: File,
+    streamToSpeaker: Boolean,
+    audioPlayer: AudioStreamPlayer?,
+    onProgress: (SynthesisProgress) -> Unit,
+  ): NativeSynthesisOutput {
+    val plan = VieNeuChunker.normalizeToChunksWithGaps(text, maxChars = 256)
+    if (plan.chunks.isEmpty()) {
+      throw IllegalArgumentException("Input text has no readable content.")
+    }
+
+    val (turbo, phonemizer) = getOrInitTurboLocked(paths.modelDir, hw.recommendedThreads)
+    val voice = resolveTurboVoiceLocked(turbo, params, paths.modelDir)
+    val sampleRate = turbo.sampleRate
+    val backendLabel = "ONNX FP32 CPU (${hw.recommendedThreads}T) · MOSS 48kHz"
+    val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
+
+    val wavWriter = WavFileWriter(outputWavFile)
+    var totalSamples = 0L
+    var totalTokens = 0
+    var prevChunkWav: FloatArray? = null
+
+    try {
+      for ((idx, chunkText) in plan.chunks.withIndex()) {
+        onProgress(SynthesisProgress(idx, plan.chunks.size, backendLabel))
+        val phones = phonemizer.phonemizeChunk(chunkText)
+        if (phones.isBlank()) {
+          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          continue
+        }
+        val rawWav = turbo.infer(
+          phonemes = phones,
+          voice = voice,
+          seed = 1234L + idx,
+        )
+        if (rawWav.isEmpty()) {
+          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          continue
+        }
+
+        val scaled = if (params.volume == 1.0f) {
+          rawWav
+        } else {
+          FloatArray(rawWav.size) { i -> (rawWav[i] * params.volume).coerceIn(-1f, 1f) }
+        }
+
+        val prev = prevChunkWav
+        if (prev != null && idx - 1 in plan.gaps.indices && pauseScale > 0f) {
+          val basePauseSec = plan.gaps[idx - 1].silenceSec * pauseScale
+          val padCount = VieNeuAudioDsp.pausePadSamples(prev, scaled, sampleRate, basePauseSec)
+          if (padCount > 0) {
+            val silence = FloatArray(padCount)
+            wavWriter.appendFloatSamples(silence, sampleRate)
+            totalSamples += padCount
+            if (streamToSpeaker && audioPlayer != null) {
+              audioPlayer.writeStreamingPcm(silence, sampleRate)
+            }
+          }
+        }
+
+        wavWriter.appendFloatSamples(scaled, sampleRate)
+        totalSamples += scaled.size
+        if (streamToSpeaker && audioPlayer != null) {
+          audioPlayer.writeStreamingPcm(scaled, sampleRate)
+        }
+        prevChunkWav = scaled
+        totalTokens += TextChunker.estimateTextTokens(chunkText)
+        onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+      }
+
+      wavWriter.finish(sampleRate)
+      val durationMs = if (sampleRate > 0) (totalSamples * 1000L) / sampleRate else 0L
+      return NativeSynthesisOutput(
+        wavFile = outputWavFile,
+        durationMs = durationMs,
+        sampleRateHz = sampleRate,
+        tokensProcessed = totalTokens,
+        backendUsed = backendLabel,
+      )
+    } catch (t: Throwable) {
+      wavWriter.abortAndDelete()
+      throw t
+    }
+  }
+
+  /**
+   * Streams 48 kHz float PCM chunks for Android's [android.speech.tts.TextToSpeechService]
+   * using the VieNeu v3 Turbo FP32 ONNX + MOSS engine.
+   */
+  suspend fun synthesizeTurboOnnxForSystemService(
+    text: String,
+    paths: ResolvedModelPaths,
+    params: TtsSynthesisParams,
+    pronunciationRules: List<PronunciationRule> = emptyList(),
+    onChunk: (samples: FloatArray, sampleRate: Int) -> Boolean,
+  ) = withContext(inferenceDispatcher) {
+    val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+    val effectiveText = PronunciationRuleApplier.apply(text, pronunciationRules)
+    val plan = VieNeuChunker.normalizeToChunksWithGaps(effectiveText, maxChars = 256)
+    if (plan.chunks.isEmpty()) return@withContext
+
+    val (turbo, phonemizer) = getOrInitTurboLocked(paths.modelDir, hw.recommendedThreads)
+    val voice = resolveTurboVoiceLocked(turbo, params, paths.modelDir)
+    val sampleRate = turbo.sampleRate
+    val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
+    var prevChunkWav: FloatArray? = null
+
+    for ((idx, chunkText) in plan.chunks.withIndex()) {
+      val phones = phonemizer.phonemizeChunk(chunkText)
+      if (phones.isBlank()) continue
+      val rawWav = turbo.infer(
+        phonemes = phones,
+        voice = voice,
         seed = 1234L + idx,
       )
       if (rawWav.isEmpty()) continue

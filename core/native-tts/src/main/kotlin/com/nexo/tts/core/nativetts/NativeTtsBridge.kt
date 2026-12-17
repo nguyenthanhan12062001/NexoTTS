@@ -82,6 +82,7 @@ object NativeTtsBridge {
     EngineType.KOKORO -> 1
     EngineType.VIENEU_NANO -> 2
     EngineType.VIENEU_TURBO -> 3
+    EngineType.VIENEU_TURBO_ONNX -> -1
     EngineType.ONLINE -> -1
   }
 
@@ -114,5 +115,6 @@ object NativeTtsBridge {
 
   external fun nativeCancel()
   external fun nativeReleaseModel()
+  external fun nativeActiveBackendName(): String
   external fun nativeLastError(): String
 }

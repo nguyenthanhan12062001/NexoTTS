@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,137 +139,134 @@ fun PronunciationDictionaryScreen(
       }
     },
   ) { innerPadding ->
-    Column(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+        .padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
     ) {
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-        modifier = Modifier.fillMaxWidth(),
+      val useTwoCols = maxWidth >= 720.dp
+
+      Column(
+        modifier = Modifier
+          .widthIn(max = 1040.dp)
+          .fillMaxSize()
+          .padding(horizontal = if (useTwoCols) 20.dp else 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Text(
-          text = stringResource(R.string.dict_banner_desc),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.padding(12.dp),
-        )
-      }
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = stringResource(R.string.dict_banner_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(12.dp),
+          )
+        }
 
-      if (rules.size >= 4) {
-        OutlinedTextField(
-          value = searchQuery,
-          onValueChange = { searchQuery = it },
-          placeholder = { Text(stringResource(R.string.dict_search_hint)) },
-          leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("dict_search_input"),
-        )
-      }
+        if (rules.size >= 4) {
+          OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(stringResource(R.string.dict_search_hint)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("dict_search_input"),
+          )
+        }
 
-      if (filteredRules.isEmpty()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(24.dp),
-          ) {
-            Icon(
-              Icons.Filled.Spellcheck,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(44.dp),
-            )
-            Text(stringResource(R.string.dict_empty_title), style = MaterialTheme.typography.titleMedium)
-            Text(
-              stringResource(R.string.dict_empty_body),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Button(
-                onClick = {
-                  editingRule = null
-                  showEditorDialog = true
-                },
-                modifier = Modifier.testTag("dict_empty_add_button"),
-              ) {
-                Text(stringResource(R.string.dict_add_rule))
-              }
-              OutlinedButton(
-                onClick = {
-                  viewModel.addStarterPronunciationRules { added ->
-                    scope.launch {
-                      val msg = if (added > 0) String.format(presetsAddedFmt, added) else presetsNoneMsg
-                      snackbarHostState.showSnackbar(msg)
+        if (filteredRules.isEmpty()) {
+          Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.padding(24.dp),
+            ) {
+              Icon(
+                Icons.Filled.Spellcheck,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(44.dp),
+              )
+              Text(stringResource(R.string.dict_empty_title), style = MaterialTheme.typography.titleMedium)
+              Text(
+                stringResource(R.string.dict_empty_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                  onClick = {
+                    editingRule = null
+                    showEditorDialog = true
+                  },
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("dict_empty_add_button"),
+                ) {
+                  Text(stringResource(R.string.dict_add_rule))
+                }
+                OutlinedButton(
+                  onClick = {
+                    viewModel.addStarterPronunciationRules { added ->
+                      scope.launch {
+                        val msg = if (added > 0) String.format(presetsAddedFmt, added) else presetsNoneMsg
+                        snackbarHostState.showSnackbar(msg)
+                      }
                     }
-                  }
-                },
-              ) {
-                Text(stringResource(R.string.dict_load_presets))
+                  },
+                  modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                  Text(stringResource(R.string.dict_load_presets))
+                }
               }
             }
           }
-        }
-      } else {
-        LazyColumn(
-          modifier = Modifier.weight(1f).fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          items(filteredRules, key = { it.id }) { rule ->
-            Surface(
-              shape = RoundedCornerShape(14.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-              modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                  editingRule = rule
-                  showEditorDialog = true
-                }
-                .testTag("dict_rule_card_${rule.id}"),
-            ) {
+        } else if (useTwoCols) {
+          val rows = filteredRules.chunked(2)
+          LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            items(rows, key = { row -> row.joinToString("_") { it.id } }) { rowRules ->
               Row(
-                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  Text(
-                    text = "${rule.source} → ${rule.replacement}",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                rowRules.forEach { rule ->
+                  PronunciationRuleCard(
+                    rule = rule,
+                    onEdit = {
+                      editingRule = rule
+                      showEditorDialog = true
+                    },
+                    onToggle = { viewModel.togglePronunciationRule(rule.id) },
+                    onDelete = { viewModel.deletePronunciationRule(rule.id) },
+                    modifier = Modifier.weight(1f),
                   )
-                  FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RuleBadge(
-                      text = stringResource(
-                        if (rule.matchWholeWord) R.string.dict_badge_whole else R.string.dict_badge_substr,
-                      ),
-                    )
-                    if (rule.caseSensitive) {
-                      RuleBadge(text = stringResource(R.string.dict_badge_case))
-                    }
-                  }
                 }
-                Switch(
-                  checked = rule.isEnabled,
-                  onCheckedChange = { viewModel.togglePronunciationRule(rule.id) },
-                  modifier = Modifier.testTag("dict_rule_toggle_${rule.id}"),
-                )
-                IconButton(
-                  onClick = { viewModel.deletePronunciationRule(rule.id) },
-                  modifier = Modifier.testTag("dict_rule_delete_${rule.id}"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = stringResource(R.string.action_delete),
-                    tint = MaterialTheme.colorScheme.error,
-                  )
+                if (rowRules.size == 1) {
+                  Spacer(Modifier.weight(1f))
                 }
               }
+            }
+          }
+        } else {
+          LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(filteredRules, key = { it.id }) { rule ->
+              PronunciationRuleCard(
+                rule = rule,
+                onEdit = {
+                  editingRule = rule
+                  showEditorDialog = true
+                },
+                onToggle = { viewModel.togglePronunciationRule(rule.id) },
+                onDelete = { viewModel.deletePronunciationRule(rule.id) },
+              )
             }
           }
         }
@@ -284,6 +283,65 @@ fun PronunciationDictionaryScreen(
         showEditorDialog = false
       },
     )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PronunciationRuleCard(
+  rule: PronunciationRule,
+  onEdit: () -> Unit,
+  onToggle: () -> Unit,
+  onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable(onClick = onEdit)
+      .testTag("dict_rule_card_${rule.id}"),
+  ) {
+    Row(
+      modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = "${rule.source} → ${rule.replacement}",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          RuleBadge(
+            text = stringResource(
+              if (rule.matchWholeWord) R.string.dict_badge_whole else R.string.dict_badge_substr,
+            ),
+          )
+          if (rule.caseSensitive) {
+            RuleBadge(text = stringResource(R.string.dict_badge_case))
+          }
+        }
+      }
+      Switch(
+        checked = rule.isEnabled,
+        onCheckedChange = { onToggle() },
+        modifier = Modifier.testTag("dict_rule_toggle_${rule.id}"),
+      )
+      IconButton(
+        onClick = onDelete,
+        modifier = Modifier.testTag("dict_rule_delete_${rule.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.DeleteOutline,
+          contentDescription = stringResource(R.string.action_delete),
+          tint = MaterialTheme.colorScheme.error,
+        )
+      }
+    }
   }
 }
 

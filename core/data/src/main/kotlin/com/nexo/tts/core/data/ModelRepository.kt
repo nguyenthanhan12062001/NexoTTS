@@ -55,6 +55,31 @@ class ModelRepository(private val context: Context) {
     if (!spec.isAvailable) return false
     val okFile = File(dir, ".installed.ok")
     if (!okFile.isFile) return false
+    if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_TURBO) {
+      val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+      val hasGguf = files.any { it.name.endsWith(".gguf", ignoreCase = true) && it.length() >= 4096L }
+      val hasCodec = files.any {
+        it.length() >= 4096L &&
+          it.name.endsWith(".onnx", ignoreCase = true) &&
+          !it.name.contains("encoder", ignoreCase = true) &&
+          !it.name.contains("denoiser", ignoreCase = true)
+      }
+      return hasGguf && hasCodec
+    }
+    if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_TURBO_ONNX) {
+      val hasBackbone =
+        File(dir, "vieneu_prefill.onnx").let { it.isFile && it.length() >= 4096L } &&
+          File(dir, "vieneu_decode_step.onnx").let { it.isFile && it.length() >= 4096L } &&
+          File(dir, "vieneu_acoustic_cached.onnx").let { it.isFile && it.length() >= 4096L } &&
+          File(dir, "vieneu_backbone_shared.data").let { it.isFile && it.length() >= 4096L } &&
+          File(dir, "vieneu_v3_heads.npz").let { it.isFile && it.length() >= 4096L } &&
+          File(dir, "config.json").let { it.isFile && it.length() > 0L } &&
+          File(dir, "sea_g2p.bin").let { it.isFile && it.length() > 32L }
+      val hasDecodeStep = File(dir, "moss_audio_tokenizer_decode_step.onnx").let { it.isFile && it.length() >= 4096L }
+      val hasDecodeFull = File(dir, "moss_audio_tokenizer_decode_full.onnx").let { it.isFile && it.length() >= 4096L }
+      val hasDecodeData = File(dir, "moss_audio_tokenizer_decode_shared.data").let { it.isFile && it.length() >= 4096L }
+      return hasBackbone && (hasDecodeStep || hasDecodeFull) && hasDecodeData
+    }
     return spec.files.all { file ->
       file.optional || File(dir, file.relativePath).let { it.isFile && it.length() > 0L }
     }
@@ -67,18 +92,33 @@ class ModelRepository(private val context: Context) {
     if (!dir.isDirectory) return null
 
     val sortedFiles = dir.listFiles()?.sortedBy { it.name }.orEmpty()
-    val expectedPrimary = if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_NANO) {
-      File(dir, "text_encoder.onnx").takeIf { it.isFile && it.length() > 0L }
-    } else {
-      spec.files
-        .map { it.relativePath }
-        .firstOrNull { (it.endsWith(".onnx") && !it.contains("codec")) || it.endsWith(".gguf") }
-        ?.let { File(dir, it) }
-        ?.takeIf { it.isFile && it.length() > 0L }
+    val expectedPrimary = when (spec.engine) {
+      com.nexo.tts.core.model.EngineType.VIENEU_NANO ->
+        File(dir, "text_encoder.onnx").takeIf { it.isFile && it.length() > 0L }
+      com.nexo.tts.core.model.EngineType.VIENEU_TURBO_ONNX ->
+        File(dir, "vieneu_prefill.onnx").takeIf { it.isFile && it.length() >= 4096L }
+      com.nexo.tts.core.model.EngineType.VIENEU_TURBO -> {
+        spec.files
+          .map { it.relativePath }
+          .firstOrNull { it.endsWith(".gguf", ignoreCase = true) }
+          ?.let { File(dir, it) }
+          ?.takeIf { it.isFile && it.length() >= 4096L }
+          ?: sortedFiles.firstOrNull { it.isFile && it.name.endsWith(".gguf", ignoreCase = true) && it.length() >= 4096L }
+      }
+      else -> {
+        spec.files
+          .map { it.relativePath }
+          .firstOrNull { (it.endsWith(".onnx") && !it.contains("codec") && !it.contains("denoiser")) || it.endsWith(".gguf") }
+          ?.let { File(dir, it) }
+          ?.takeIf { it.isFile && it.length() > 0L }
+      }
     }
 
     val modelFile = expectedPrimary ?: sortedFiles.firstOrNull {
-      it.isFile && ((it.name.endsWith(".onnx") && !it.name.contains("codec")) || it.name.endsWith(".gguf"))
+      it.isFile && (it.name.endsWith(".gguf", ignoreCase = true) ||
+        (it.name.endsWith(".onnx", ignoreCase = true) &&
+          !it.name.contains("codec", ignoreCase = true) &&
+          !it.name.contains("denoiser", ignoreCase = true)))
     } ?: return null
 
     val tokens = if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER ||
@@ -91,10 +131,16 @@ class ModelRepository(private val context: Context) {
     val lexiconFiles = sortedFiles.filter { it.isFile && it.name.startsWith("lexicon") && it.name.endsWith(".txt") && it.length() > 0L }
     val lexicon = lexiconFiles.firstOrNull()
     val lexiconSpec = lexiconFiles.takeIf { it.isNotEmpty() }?.joinToString(",") { it.absolutePath }
-    val voices = if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_NANO) {
-      File(dir, "voices_v3_nano.json").takeIf { it.isFile && it.length() > 0L }
-    } else {
-      File(dir, "voices.bin").takeIf { it.isFile && it.length() > 0L }
+    val voices = when (spec.engine) {
+      com.nexo.tts.core.model.EngineType.VIENEU_NANO ->
+        File(dir, "voices_v3_nano.json").takeIf { it.isFile && it.length() > 0L }
+      com.nexo.tts.core.model.EngineType.VIENEU_TURBO_ONNX ->
+        File(dir, "voices_v3_turbo.json").takeIf { it.isFile && it.length() > 0L }
+      com.nexo.tts.core.model.EngineType.VIENEU_TURBO ->
+        File(dir, "voices_turbo.json").takeIf { it.isFile && it.length() > 0L }
+          ?: File(dir, "voices.json").takeIf { it.isFile && it.length() > 0L }
+      else ->
+        File(dir, "voices.bin").takeIf { it.isFile && it.length() > 0L }
     }
     val globalEspeak = File(context.filesDir, "espeak-ng-data")
     val localEspeak = File(dir, "espeak-ng-data")
@@ -103,7 +149,24 @@ class ModelRepository(private val context: Context) {
       EspeakDataProvisioner.isValid(localEspeak) -> localEspeak
       else -> null
     }
-    val codec = sortedFiles.firstOrNull { it.isFile && it.name.contains("codec") && it.name.endsWith(".onnx") }
+    val codec = sortedFiles.firstOrNull {
+      it.isFile &&
+        it.length() >= 4096L &&
+        it.name.endsWith(".onnx", ignoreCase = true) &&
+        !it.name.contains("encoder", ignoreCase = true) &&
+        !it.name.contains("denoiser", ignoreCase = true) &&
+        (it.name.contains("moss", ignoreCase = true) || it.name.contains("codec", ignoreCase = true))
+    } ?: if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_TURBO) {
+      sortedFiles.firstOrNull {
+        it.isFile &&
+          it.length() >= 4096L &&
+          it.name.endsWith(".onnx", ignoreCase = true) &&
+          !it.name.contains("encoder", ignoreCase = true) &&
+          !it.name.contains("denoiser", ignoreCase = true)
+      }
+    } else {
+      null
+    }
 
     return ResolvedModelPaths(
       modelDir = dir,
@@ -168,18 +231,24 @@ class ModelRepository(private val context: Context) {
 
   suspend fun importLocalModelFiles(modelId: String, uris: List<Uri>): Result<Int> = withContext(Dispatchers.IO) {
     runCatching {
+      val spec = ModelCatalog.findModel(modelId)
       val dir = modelDirectory(modelId).apply { mkdirs() }
       var imported = 0
       for (uri in uris) {
-        val name = queryDisplayName(uri) ?: "imported_${System.currentTimeMillis()}"
-        val dest = File(dir, name)
+        val rawName = queryDisplayName(uri) ?: "imported_${System.currentTimeMillis()}"
+        val safeName = rawName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dest = File(dir, safeName)
         context.contentResolver.openInputStream(uri)?.use { input ->
           dest.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("Cannot read selected file: $name")
+        } ?: error("Cannot read selected file: $safeName")
         imported++
       }
       if (imported > 0) {
-        EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+        if (spec?.engine == com.nexo.tts.core.model.EngineType.PIPER ||
+          spec?.engine == com.nexo.tts.core.model.EngineType.KOKORO
+        ) {
+          EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+        }
         File(dir, ".installed.ok").writeText("imported=${System.currentTimeMillis()}\n")
       }
       imported
@@ -199,11 +268,32 @@ class ModelRepository(private val context: Context) {
   }
 
   fun listVoiceCloningSamples(): List<File> {
-    return voiceCloningRefDir().listFiles()?.filter { it.isFile && !it.name.endsWith(com.nexo.tts.core.nativetts.VieNeuVoiceStore.CLONE_FILE_SUFFIX) }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    return voiceCloningRefDir().listFiles()?.filter {
+      it.isFile &&
+        !it.name.endsWith(com.nexo.tts.core.nativetts.VieNeuVoiceStore.CLONE_FILE_SUFFIX) &&
+        !it.name.endsWith(com.nexo.tts.core.nativetts.VieNeuVoiceStore.TURBO_CLONE_FILE_SUFFIX)
+    }?.sortedByDescending { it.lastModified() } ?: emptyList()
   }
 
   fun listClonedVoices(): List<com.nexo.tts.core.model.VoiceProfile> {
-    return com.nexo.tts.core.nativetts.VieNeuVoiceStore.listClonedVoices(voiceCloningRefDir()).map { rec ->
+    val refDir = voiceCloningRefDir()
+    val turboClones = com.nexo.tts.core.nativetts.VieNeuVoiceStore.listClonedTurboVoices(refDir).map { rec ->
+      com.nexo.tts.core.model.VoiceProfile(
+        id = "clone_turbo_${rec.id}",
+        modelId = "vieneu-v3-turbo-onnx-fp32",
+        name = "${rec.name} (Turbo Clone)",
+        languageCode = "vi",
+        languageLabel = "Tiếng Việt · 48kHz Clone",
+        gender = rec.gender,
+        styleTag = rec.description.ifBlank { "Turbo 48kHz · Voice Cloning" },
+        engine = com.nexo.tts.core.model.EngineType.VIENEU_TURBO_ONNX,
+        speakerId = 0,
+        isOnline = false,
+        presetKey = "clone_turbo:${rec.id}",
+        isCloned = true,
+      )
+    }
+    val nanoClones = com.nexo.tts.core.nativetts.VieNeuVoiceStore.listClonedVoices(refDir).map { rec ->
       com.nexo.tts.core.model.VoiceProfile(
         id = "clone_${rec.id}",
         modelId = "vieneu-v3-nano",
@@ -219,6 +309,7 @@ class ModelRepository(private val context: Context) {
         isCloned = true,
       )
     }
+    return turboClones + nanoClones
   }
 
   suspend fun deleteClonedVoice(voiceId: String): Boolean = withContext(Dispatchers.IO) {

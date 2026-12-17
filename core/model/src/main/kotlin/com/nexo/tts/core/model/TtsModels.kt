@@ -8,6 +8,7 @@ enum class EngineType {
   KOKORO,
   VIENEU_NANO,
   VIENEU_TURBO,
+  VIENEU_TURBO_ONNX,
   ONLINE,
 }
 
@@ -47,6 +48,7 @@ data class TtsModelSpec(
   val supportsStyleSpeaker: Boolean = false,
   val maxSpeakerId: Int = 0,
   val isAvailable: Boolean = true,
+  val requiresLocalImport: Boolean = false,
   val files: List<ModelArtifactFile> = emptyList(),
   val defaultVoices: List<VoiceProfile> = emptyList(),
 )

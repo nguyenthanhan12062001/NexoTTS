@@ -13,6 +13,10 @@ import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.nativetts.NativeAudioSink
 import com.nexo.tts.core.nativetts.NativeTtsBridge
+import com.nexo.tts.core.nativetts.SeaG2pPhonemizer
+import com.nexo.tts.core.nativetts.SeaViNormalizer
+import com.nexo.tts.core.nativetts.VieNeuChunker
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -78,37 +82,52 @@ class NexoSystemTtsService : TextToSpeechService() {
 
     val speed = (request.speechRate / 100.0f).coerceIn(0.5f, 2.0f)
 
-    if (modelSpec.engine == EngineType.VIENEU_NANO) {
+    if (modelSpec.engine == EngineType.VIENEU_NANO || modelSpec.engine == EngineType.VIENEU_TURBO_ONNX) {
       val rate = modelSpec.sampleRateHz
       callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
-      val nanoParams = settings.synthesisParams.copy(
+      val runtimeParams = settings.synthesisParams.copy(
         speed = speed,
         speakerId = voice.speakerId,
         voicePresetKey = voice.presetKey ?: settings.synthesisParams.voicePresetKey,
       )
       val res = runCatching {
         runBlocking {
-          container.inferenceExecutor.synthesizeVieNeuForSystemService(
-            text = text,
-            paths = paths,
-            params = nanoParams,
-            pronunciationRules = settings.pronunciationRules,
-          ) { samples, _ ->
-            if (stopped) return@synthesizeVieNeuForSystemService false
-            val pcmBytes = ByteArray(samples.size * 2)
-            val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-            val vol = nanoParams.volume
-            for (s in samples) {
-              bb.putShort(((s * vol).coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+          val sink: (FloatArray, Int) -> Boolean = { samples, _ ->
+            if (stopped) {
+              false
+            } else {
+              val pcmBytes = ByteArray(samples.size * 2)
+              val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+              val vol = runtimeParams.volume
+              for (s in samples) {
+                bb.putShort(((s * vol).coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+              }
+              val maxChunk = callback.maxBufferSize
+              var offset = 0
+              while (offset < pcmBytes.size && !stopped) {
+                val len = minOf(maxChunk, pcmBytes.size - offset)
+                callback.audioAvailable(pcmBytes, offset, len)
+                offset += len
+              }
+              !stopped
             }
-            val maxChunk = callback.maxBufferSize
-            var offset = 0
-            while (offset < pcmBytes.size && !stopped) {
-              val len = minOf(maxChunk, pcmBytes.size - offset)
-              callback.audioAvailable(pcmBytes, offset, len)
-              offset += len
-            }
-            !stopped
+          }
+          if (modelSpec.engine == EngineType.VIENEU_TURBO_ONNX) {
+            container.inferenceExecutor.synthesizeTurboOnnxForSystemService(
+              text = text,
+              paths = paths,
+              params = runtimeParams,
+              pronunciationRules = settings.pronunciationRules,
+              onChunk = sink,
+            )
+          } else {
+            container.inferenceExecutor.synthesizeVieNeuForSystemService(
+              text = text,
+              paths = paths,
+              params = runtimeParams,
+              pronunciationRules = settings.pronunciationRules,
+              onChunk = sink,
+            )
           }
         }
       }
@@ -159,7 +178,27 @@ class NexoSystemTtsService : TextToSpeechService() {
     val rate = modelSpec.sampleRateHz
     callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
     val effectiveText = PronunciationRuleApplier.apply(text, settings.pronunciationRules)
-    val chunks = TextChunker.splitIntoChunks(effectiveText, languageCode = modelSpec.languageCode)
+    val chunks = if (modelSpec.engine == EngineType.VIENEU_TURBO) {
+      val dictFile = File(paths.modelDir, "sea_g2p.bin")
+      val phonemizer = if (dictFile.isFile && dictFile.length() > 32L) {
+        runCatching { SeaG2pPhonemizer.load(dictFile) }.getOrNull()
+      } else {
+        null
+      }
+      val plan = VieNeuChunker.normalizeToChunksWithGaps(effectiveText, maxChars = 160)
+      plan.chunks.mapIndexedNotNull { idx, rawChunk ->
+        val prepared = phonemizer?.phonemizeChunk(rawChunk) ?: SeaViNormalizer.normalize(rawChunk)
+        prepared.trim().takeIf { it.isNotEmpty() }?.let {
+          com.nexo.tts.core.model.TextChunk(
+            index = idx,
+            text = it,
+            estimatedTokens = TextChunker.estimateTextTokens(rawChunk),
+          )
+        }
+      }
+    } else {
+      TextChunker.splitIntoChunks(effectiveText, languageCode = modelSpec.languageCode)
+    }
 
     for (chunk in chunks) {
       if (stopped) break

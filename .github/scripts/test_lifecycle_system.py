@@ -143,6 +143,7 @@ class LifecycleSystemTests(unittest.TestCase):
         self._commit_release("stable", "1.0.0", 1, "v1.0.0")
         manifest = json.loads((self.repo / "version.json").read_text(encoding="utf-8"))
         manifest["channels"]["stable"].update({"versionName": "1.0.1", "versionCode": 3, "tag": "v1.0.1", "status": "draft"})
+        manifest["channels"]["beta"]["versionCode"] = 2
         manifest["latestVersionCode"] = 3
         (self.repo / "version.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         ok, msg = validate_version_in_repo(self.repo, "stable")

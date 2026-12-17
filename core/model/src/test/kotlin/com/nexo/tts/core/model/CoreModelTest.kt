@@ -16,13 +16,16 @@ class CoreModelTest {
     val sample = "Xin chào NexoTTS. Đây là kiểm thử ước lượng token và phân đoạn câu dài."
     val piper = TokenEstimator.estimate(sample, EngineType.PIPER)
     val turbo = TokenEstimator.estimate(sample, EngineType.VIENEU_TURBO)
+    val turboOnnx = TokenEstimator.estimate(sample, EngineType.VIENEU_TURBO_ONNX)
     val online = TokenEstimator.estimate(sample, EngineType.ONLINE)
 
     assertTrue(piper.estimatedTokens > 0)
     assertTrue(turbo.estimatedTokens > 0)
+    assertEquals(turbo.estimatedTokens, turboOnnx.estimatedTokens)
     assertTrue(online.estimatedTokens > 0)
     assertEquals("phoneme tokens", piper.billingUnitLabel)
     assertEquals("tokens", turbo.billingUnitLabel)
+    assertEquals("tokens", turboOnnx.billingUnitLabel)
     assertEquals("API tokens", online.billingUnitLabel)
     assertEquals(2, turbo.chunkCount)
   }
@@ -54,6 +57,7 @@ class CoreModelTest {
     val cpuOnlyDevice = snapdragon778G.copy(gpuSupported = false, gpuDeviceName = "")
 
     assertTrue(LocalAccelerationPolicy.useGpu(AccelerationBackend.AUTO, snapdragon778G, EngineType.VIENEU_TURBO))
+    assertFalse(LocalAccelerationPolicy.useGpu(AccelerationBackend.AUTO, snapdragon778G, EngineType.VIENEU_TURBO_ONNX))
     assertFalse(LocalAccelerationPolicy.useGpu(AccelerationBackend.AUTO, snapdragon778G, EngineType.PIPER))
     assertTrue(LocalAccelerationPolicy.useGpu(AccelerationBackend.GPU, snapdragon778G, EngineType.PIPER))
     assertFalse(LocalAccelerationPolicy.useGpu(AccelerationBackend.CPU, snapdragon778G, EngineType.VIENEU_TURBO))

@@ -29,6 +29,7 @@
     <string name="action_download">Tải xuống</string>
     <string name="action_resume">Tiếp tục</string>
     <string name="action_import_files">Nhập tệp từ máy</string>
+    <string name="action_import_gguf_codec">Nhập GGUF + Codec</string>
     <string name="action_open_models">Mở quản lý model</string>
     <string name="action_configure_online">Cấu hình Online</string>
     <string name="cd_settings">Mở cài đặt</string>
@@ -86,9 +87,11 @@
     <string name="clone_denoise_label">Lọc tạp âm mẫu thu (Denoiser)</string>
     <string name="clone_enrolling_progress">Đang trích xuất đặc trưng giọng nói…</string>
     <string name="clone_enrolled_notice">Đã lưu giọng nhân bản "%1$s"</string>
-    <string name="clone_missing_model_notice">Vui lòng tải VieNeu-TTS v3 Nano trước khi nhân bản giọng.</string>
+    <string name="clone_missing_model_notice">Vui lòng tải VieNeu-TTS v3 Turbo (ONNX 48kHz) hoặc Nano trước khi nhân bản giọng.</string>
     <string name="clone_empty_list">Chưa có giọng nhân bản. Hãy chọn đoạn ghi âm sạch 3–30 giây (WAV/MP3/M4A).</string>
     <string name="clone_badge">Nhân bản</string>
+    <string name="turbo_onnx_info_label">VieNeu-TTS v3 Turbo 48kHz · ONNX FP32 + MOSS</string>
+    <string name="turbo_onnx_emotion_hint">Hỗ trợ 25 giọng mẫu cài sẵn, Voice Cloning ngoại tuyến (mẫu ≤8 giây) và thẻ cảm xúc [cười], [thở dài], [hắng giọng].</string>
 
     <!-- Bộ chọn giọng -->
     <string name="picker_title">Chọn giọng đọc</string>
@@ -119,8 +122,10 @@
     <!-- Quản lý Model -->
     <string name="models_group_piper">Piper TTS (Nhanh · Tiếng Việt &amp; Đa ngôn ngữ)</string>
     <string name="models_group_kokoro">Kokoro TTS (Tự nhiên · Đa giọng đọc)</string>
-    <string name="models_group_vieneu">VieNeu-TTS v3 (Tiếng Việt Nano &amp; Turbo GGUF)</string>
+    <string name="models_group_vieneu">VieNeu-TTS v3 (Nano · Turbo ONNX 48kHz · GGUF)</string>
     <string name="models_status_not_installed">Chưa tải</string>
+    <string name="models_status_local_import_ready">Cần nhập tệp nội bộ (.gguf + .onnx)</string>
+    <string name="models_local_import_hint">Cần có: tệp .gguf + codec MOSS .onnx (tùy chọn: sea_g2p.bin, voices_turbo.json)</string>
     <string name="models_status_queued">Đang chờ…</string>
     <string name="models_status_downloading">Đang tải %1$s / %2$s</string>
     <string name="models_status_verifying">Đang xác minh SHA-256…</string>
@@ -169,7 +174,7 @@
     <string name="hardware_cpu_summary">CPU: %1$d nhân lớn · %2$d luồng · %3$s · còn %4$d MB RAM</string>
     <string name="hardware_gpu_summary">GPU: %1$s</string>
     <string name="hardware_gpu_unavailable">Không phát hiện GPU Vulkan tương thích (dùng CPU)</string>
-    <string name="hardware_fallback_hint">Piper, Kokoro và VieNeu-TTS v3 Nano chạy trên CPU ONNX Runtime để ổn định. Chế độ AUTO dành sẵn Vulkan cho các model hỗ trợ GPU sau này.</string>
+    <string name="hardware_fallback_hint">VieNeu-TTS v3 Turbo &amp; model GGUF lớn dùng Vulkan GPU offload (tự động hạ tải một phần sang CPU khi thiếu VRAM). Piper, Kokoro và Nano chạy trên CPU ONNX Runtime.</string>
 
     <!-- Hộp thoại cập nhật -->
     <string name="update_available_title">Có bản cập nhật %1$s</string>
@@ -232,4 +237,17 @@
     <string name="export_format_m4a_desc">Dung lượng nhẹ, tương thích mọi thiết bị</string>
     <string name="library_exporting_m4a">Đang nén M4A…</string>
     <string name="library_export_failed">Xuất tệp thất bại: %1$s</string>
+
+    <!-- Sóng âm & Giao diện Console -->
+    <string name="cd_waveform_seek">Thanh tua dạng sóng âm thanh</string>
+    <string name="cd_acoustic_wave">Biểu đồ sóng âm thanh</string>
+    <string name="studio_console_monitor">Giám sát sóng âm</string>
+    <string name="studio_console_idle">Sẵn sàng · %1$s</string>
+    <string name="library_inspector_empty_title">Chọn một bản ghi âm</string>
+    <string name="library_inspector_empty_body">Chạm vào một mục bên trái để xem chi tiết, tua theo sóng âm thanh hoặc xuất tệp.</string>
+    <string name="library_inspector_voice">Giọng đọc</string>
+    <string name="library_inspector_duration">Thời lượng</string>
+    <string name="library_inspector_size">Dung lượng</string>
+    <string name="library_inspector_tokens">Tokens</string>
+    <string name="library_inspector_created">Ngày tạo</string>
 </resources>

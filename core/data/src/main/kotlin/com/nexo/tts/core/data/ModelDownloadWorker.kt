@@ -22,6 +22,11 @@ class ModelDownloadWorker(
     val modelId = inputData.getString(KEY_MODEL_ID) ?: return Result.failure()
     val spec = ModelCatalog.findModel(modelId)
       ?: return Result.failure(workDataOf(KEY_ERROR to "Unknown model id: $modelId"))
+    if (spec.requiresLocalImport) {
+      return Result.failure(
+        workDataOf(KEY_ERROR to "Use 'Import GGUF + Codec' to select local .gguf and MOSS .onnx files for ${spec.name}."),
+      )
+    }
 
     if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER || spec.engine == com.nexo.tts.core.model.EngineType.KOKORO) {
       try {
@@ -47,8 +52,15 @@ class ModelDownloadWorker(
 
         val part = File(modelDir, "${artifact.relativePath}.part")
         val urls = buildList {
-          add(artifact.downloadUrl)
+          artifact.downloadUrl.takeIf { it.isNotBlank() }?.let { add(it) }
           artifact.fallbackUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+        if (urls.isEmpty()) {
+          if (artifact.optional) {
+            completedBeforeCurrent += artifact.bytes
+            continue
+          }
+          error("Missing download URL for ${artifact.relativePath}")
         }
 
         var lastFailure: Throwable? = null
@@ -153,7 +165,11 @@ class ModelDownloadWorker(
       }
     }
 
-    if ((artifact.relativePath.endsWith(".onnx") || artifact.relativePath.endsWith(".gguf")) && part.length() < 4096L) {
+    if ((artifact.relativePath.endsWith(".onnx") ||
+        artifact.relativePath.endsWith(".gguf") ||
+        artifact.relativePath.endsWith(".data") ||
+        artifact.relativePath.endsWith(".npz")) && part.length() < 4096L
+    ) {
       part.delete()
       error("Downloaded ${artifact.relativePath} is unexpectedly small (possible unresolved LFS pointer).")
     }

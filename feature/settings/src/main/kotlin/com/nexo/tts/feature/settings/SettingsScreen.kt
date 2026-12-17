@@ -6,15 +6,20 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,7 +39,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -61,7 +65,7 @@ import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.LocalGpuSupportCard
 import com.nexo.tts.core.ui.components.UpdateResultDialog
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   viewModel: SettingsViewModel,
@@ -91,182 +95,234 @@ fun SettingsScreen(
       )
     },
   ) { innerPadding ->
-    Column(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
-        .padding(horizontal = 16.dp, vertical = 12.dp)
-        .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+        .padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
     ) {
-      // Appearance
-      SectionHeader(stringResource(R.string.settings_section_appearance))
-      SettingsCard {
-        Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilterChip(
-            selected = state.settings.themeMode == AppThemeMode.LIGHT,
-            onClick = { viewModel.setThemeMode(AppThemeMode.LIGHT) },
-            label = { Text(stringResource(R.string.settings_theme_light)) },
-          )
-          FilterChip(
-            selected = state.settings.themeMode == AppThemeMode.DARK,
-            onClick = { viewModel.setThemeMode(AppThemeMode.DARK) },
-            label = { Text(stringResource(R.string.settings_theme_dark)) },
-          )
-          FilterChip(
-            selected = state.settings.themeMode == AppThemeMode.SYSTEM,
-            onClick = { viewModel.setThemeMode(AppThemeMode.SYSTEM) },
-            label = { Text(stringResource(R.string.settings_theme_system)) },
-          )
-        }
+      val useTwoCols = maxWidth >= 720.dp
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilterChip(
-            selected = state.settings.language == AppLanguage.SYSTEM,
-            onClick = { viewModel.setLanguage(AppLanguage.SYSTEM) },
-            label = { Text(stringResource(R.string.settings_lang_system)) },
-          )
-          FilterChip(
-            selected = state.settings.language == AppLanguage.VI,
-            onClick = { viewModel.setLanguage(AppLanguage.VI) },
-            label = { Text(stringResource(R.string.settings_lang_vi)) },
-          )
-          FilterChip(
-            selected = state.settings.language == AppLanguage.EN,
-            onClick = { viewModel.setLanguage(AppLanguage.EN) },
-            label = { Text(stringResource(R.string.settings_lang_en)) },
-          )
-        }
-      }
-
-      // Hardware & Engines
-      SectionHeader(stringResource(R.string.settings_section_hardware))
-      LocalGpuSupportCard(
-        capabilities = state.hardware,
-        selectedBackend = state.settings.accelerationBackend,
-        onSelectBackend = viewModel::setAccelerationBackend,
-      )
-      SettingsCard {
-        SettingsRowItem(
-          icon = Icons.Filled.Storage,
-          title = stringResource(R.string.title_models),
-          subtitle = "Piper · Kokoro INT8",
-          onClick = onOpenModels,
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SettingsRowItem(
-          icon = Icons.Filled.Cloud,
-          title = stringResource(R.string.title_online_config),
-          subtitle = "OpenAI TTS · Google Cloud TTS",
-          onClick = onOpenOnlineConfig,
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SettingsRowItem(
-          icon = Icons.Filled.RecordVoiceOver,
-          title = stringResource(R.string.settings_system_tts_title),
-          subtitle = stringResource(R.string.settings_system_tts_subtitle),
-          onClick = {
-            runCatching {
-              context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-            }
-          },
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        val enabledRules = state.settings.pronunciationRules.count { it.isEnabled }
-        SettingsRowItem(
-          icon = Icons.Filled.Spellcheck,
-          title = stringResource(R.string.settings_pronunciation_title),
-          subtitle = if (enabledRules == 0) {
-            stringResource(R.string.settings_pronunciation_subtitle_empty)
-          } else {
-            stringResource(R.string.settings_pronunciation_subtitle_count, enabledRules)
-          },
-          onClick = onOpenPronunciationDict,
-        )
-      }
-
-      // Audio & Experience
-      SectionHeader(stringResource(R.string.settings_section_audio))
-      SettingsCard {
-        SettingsSwitchRow(
-          title = stringResource(R.string.settings_auto_play),
-          checked = state.settings.autoPlayAfterGenerate,
-          onCheckedChange = viewModel::setAutoPlay,
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SettingsSwitchRow(
-          title = stringResource(R.string.settings_auto_draft),
-          checked = state.settings.autoSaveDraft,
-          onCheckedChange = viewModel::setAutoSaveDraft,
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SettingsSwitchRow(
-          title = stringResource(R.string.settings_haptics),
-          checked = state.settings.hapticsEnabled,
-          onCheckedChange = viewModel::setHapticsEnabled,
-        )
-      }
-
-      // Auto-Update
-      SectionHeader(stringResource(R.string.settings_section_updates))
-      SettingsCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-          Text(
-            text = stringResource(R.string.settings_current_version, state.appVersion.versionName, state.appVersion.versionCode),
-            style = MaterialTheme.typography.titleSmall,
-          )
-        }
-        Text(stringResource(R.string.settings_update_channel), style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          ReleaseChannel.entries.forEach { channel ->
+      val appearanceSection: @Composable () -> Unit = {
+        SectionHeader(stringResource(R.string.settings_section_appearance))
+        SettingsCard {
+          Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleSmall)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-              selected = state.settings.updateChannel == channel,
-              onClick = { viewModel.setUpdateChannel(channel) },
-              label = { Text(channel.name) },
+              selected = state.settings.themeMode == AppThemeMode.LIGHT,
+              onClick = { viewModel.setThemeMode(AppThemeMode.LIGHT) },
+              label = { Text(stringResource(R.string.settings_theme_light)) },
+            )
+            FilterChip(
+              selected = state.settings.themeMode == AppThemeMode.DARK,
+              onClick = { viewModel.setThemeMode(AppThemeMode.DARK) },
+              label = { Text(stringResource(R.string.settings_theme_dark)) },
+            )
+            FilterChip(
+              selected = state.settings.themeMode == AppThemeMode.SYSTEM,
+              onClick = { viewModel.setThemeMode(AppThemeMode.SYSTEM) },
+              label = { Text(stringResource(R.string.settings_theme_system)) },
+            )
+          }
+
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+          Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleSmall)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+              selected = state.settings.language == AppLanguage.SYSTEM,
+              onClick = { viewModel.setLanguage(AppLanguage.SYSTEM) },
+              label = { Text(stringResource(R.string.settings_lang_system)) },
+            )
+            FilterChip(
+              selected = state.settings.language == AppLanguage.VI,
+              onClick = { viewModel.setLanguage(AppLanguage.VI) },
+              label = { Text(stringResource(R.string.settings_lang_vi)) },
+            )
+            FilterChip(
+              selected = state.settings.language == AppLanguage.EN,
+              onClick = { viewModel.setLanguage(AppLanguage.EN) },
+              label = { Text(stringResource(R.string.settings_lang_en)) },
             )
           }
         }
-        OutlinedTextField(
-          value = repoInput,
-          onValueChange = {
-            repoInput = it
-            viewModel.setGithubRepoUrl(it)
-          },
-          label = { Text(stringResource(R.string.settings_repo_url)) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("settings_repo_url_input"),
+      }
+
+      val audioSection: @Composable () -> Unit = {
+        SectionHeader(stringResource(R.string.settings_section_audio))
+        SettingsCard {
+          SettingsSwitchRow(
+            title = stringResource(R.string.settings_auto_play),
+            checked = state.settings.autoPlayAfterGenerate,
+            onCheckedChange = viewModel::setAutoPlay,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          SettingsSwitchRow(
+            title = stringResource(R.string.settings_auto_draft),
+            checked = state.settings.autoSaveDraft,
+            onCheckedChange = viewModel::setAutoSaveDraft,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          SettingsSwitchRow(
+            title = stringResource(R.string.settings_haptics),
+            checked = state.settings.hapticsEnabled,
+            onCheckedChange = viewModel::setHapticsEnabled,
+          )
+        }
+      }
+
+      val hardwareAndEnginesSection: @Composable () -> Unit = {
+        SectionHeader(stringResource(R.string.settings_section_hardware))
+        LocalGpuSupportCard(
+          capabilities = state.hardware,
+          selectedBackend = state.settings.accelerationBackend,
+          onSelectBackend = viewModel::setAccelerationBackend,
         )
-        Button(
-          onClick = viewModel::checkForUpdates,
-          enabled = state.updateResult !is UpdateCheckResult.Checking,
-          modifier = Modifier.fillMaxWidth().testTag("settings_check_updates_button"),
-        ) {
-          if (state.updateResult is UpdateCheckResult.Checking) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.settings_checking_updates))
-          } else {
-            Text(stringResource(R.string.settings_check_updates))
+        SettingsCard {
+          SettingsRowItem(
+            icon = Icons.Filled.Storage,
+            title = stringResource(R.string.title_models),
+            subtitle = "Piper · Kokoro · VieNeu-TTS v3",
+            onClick = onOpenModels,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          SettingsRowItem(
+            icon = Icons.Filled.Cloud,
+            title = stringResource(R.string.title_online_config),
+            subtitle = "OpenAI TTS · Google Cloud TTS",
+            onClick = onOpenOnlineConfig,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          SettingsRowItem(
+            icon = Icons.Filled.RecordVoiceOver,
+            title = stringResource(R.string.settings_system_tts_title),
+            subtitle = stringResource(R.string.settings_system_tts_subtitle),
+            onClick = {
+              runCatching {
+                context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+              }
+            },
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          val enabledRules = state.settings.pronunciationRules.count { it.isEnabled }
+          SettingsRowItem(
+            icon = Icons.Filled.Spellcheck,
+            title = stringResource(R.string.settings_pronunciation_title),
+            subtitle = if (enabledRules == 0) {
+              stringResource(R.string.settings_pronunciation_subtitle_empty)
+            } else {
+              stringResource(R.string.settings_pronunciation_subtitle_count, enabledRules)
+            },
+            onClick = onOpenPronunciationDict,
+          )
+        }
+      }
+
+      val updatesSection: @Composable () -> Unit = {
+        SectionHeader(stringResource(R.string.settings_section_updates))
+        SettingsCard {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+              text = stringResource(R.string.settings_current_version, state.appVersion.versionName, state.appVersion.versionCode),
+              style = MaterialTheme.typography.titleSmall,
+            )
+          }
+          Text(stringResource(R.string.settings_update_channel), style = MaterialTheme.typography.bodySmall)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReleaseChannel.entries.forEach { channel ->
+              FilterChip(
+                selected = state.settings.updateChannel == channel,
+                onClick = { viewModel.setUpdateChannel(channel) },
+                label = { Text(channel.name) },
+              )
+            }
+          }
+          OutlinedTextField(
+            value = repoInput,
+            onValueChange = {
+              repoInput = it
+              viewModel.setGithubRepoUrl(it)
+            },
+            label = { Text(stringResource(R.string.settings_repo_url)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("settings_repo_url_input"),
+          )
+          Button(
+            onClick = viewModel::checkForUpdates,
+            enabled = state.updateResult !is UpdateCheckResult.Checking,
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("settings_check_updates_button"),
+          ) {
+            if (state.updateResult is UpdateCheckResult.Checking) {
+              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+              Spacer(Modifier.width(8.dp))
+              Text(stringResource(R.string.settings_checking_updates))
+            } else {
+              Text(stringResource(R.string.settings_check_updates))
+            }
           }
         }
       }
 
-      // About
-      SectionHeader(stringResource(R.string.settings_section_about))
-      SettingsCard {
-        Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleSmall)
-        Text(
-          stringResource(R.string.settings_about_desc),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+      val aboutSection: @Composable () -> Unit = {
+        SectionHeader(stringResource(R.string.settings_section_about))
+        SettingsCard {
+          Text(stringResource(R.string.settings_about_title), style = MaterialTheme.typography.titleSmall)
+          Text(
+            stringResource(R.string.settings_about_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
-      Spacer(Modifier.height(12.dp))
+
+      if (useTwoCols) {
+        Row(
+          modifier = Modifier
+            .widthIn(max = 1120.dp)
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .verticalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            appearanceSection()
+            audioSection()
+            aboutSection()
+            Spacer(Modifier.height(12.dp))
+          }
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            hardwareAndEnginesSection()
+            updatesSection()
+            Spacer(Modifier.height(12.dp))
+          }
+        }
+      } else {
+        Column(
+          modifier = Modifier
+            .widthIn(max = 680.dp)
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          appearanceSection()
+          hardwareAndEnginesSection()
+          audioSection()
+          updatesSection()
+          aboutSection()
+          Spacer(Modifier.height(12.dp))
+        }
+      }
     }
   }
 
@@ -318,6 +374,7 @@ private fun SettingsRowItem(
   Row(
     modifier = Modifier
       .fillMaxWidth()
+      .heightIn(min = 48.dp)
       .clickable(onClick = onClick)
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -339,7 +396,10 @@ private fun SettingsSwitchRow(
   onCheckedChange: (Boolean) -> Unit,
 ) {
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp)
+      .clickable { onCheckedChange(!checked) },
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {

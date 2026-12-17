@@ -7,9 +7,12 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeProbeHardwareJson(JNIEnv*
         "\"gpuSupported\":false,\"gpuName\":\"\",\"vulkanVersion\":\"unsupported-32bit\"}");
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeBeginSession(JNIEnv*, jobject) {}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
-    JNIEnv*, jobject, jint, jstring, jstring, jstring, jstring, jstring, jstring, jstring, jint, jboolean) {
+    JNIEnv*, jobject, jint, jstring, jstring, jstring, jstring, jstring, jstring, jstring, jint, jboolean, jfloat) {
     return JNI_FALSE;
 }
 
@@ -24,6 +27,11 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeCancel(JNIEnv*, jobject) 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeReleaseModel(JNIEnv*, jobject) {}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeActiveBackendName(JNIEnv* env, jobject) {
+    return env->NewStringUTF("");
+}
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeLastError(JNIEnv* env, jobject) {

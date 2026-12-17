@@ -29,6 +29,7 @@
     <string name="action_download">Download</string>
     <string name="action_resume">Resume</string>
     <string name="action_import_files">Import files</string>
+    <string name="action_import_gguf_codec">Import GGUF + Codec</string>
     <string name="action_open_models">Manage models</string>
     <string name="action_configure_online">Configure online</string>
     <string name="cd_settings">Open settings</string>
@@ -86,9 +87,11 @@
     <string name="clone_denoise_label">Clean background noise (Denoiser)</string>
     <string name="clone_enrolling_progress">Extracting speaker &amp; style embeddings…</string>
     <string name="clone_enrolled_notice">Saved cloned voice "%1$s"</string>
-    <string name="clone_missing_model_notice">Please install VieNeu-TTS v3 Nano first to enroll voices.</string>
+    <string name="clone_missing_model_notice">Please install VieNeu-TTS v3 Turbo (48kHz ONNX) or Nano first to enroll voices.</string>
     <string name="clone_empty_list">No cloned voices yet. Pick a clean 3–30s voice clip (WAV/MP3/M4A).</string>
     <string name="clone_badge">Clone</string>
+    <string name="turbo_onnx_info_label">VieNeu-TTS v3 Turbo 48kHz · ONNX FP32 + MOSS</string>
+    <string name="turbo_onnx_emotion_hint">Supports 25 curated presets, offline Voice Cloning (≤8s ref), and emotion cues like [cười], [thở dài], [hắng giọng].</string>
 
     <!-- Voice Picker -->
     <string name="picker_title">Choose voice</string>
@@ -119,8 +122,10 @@
     <!-- Models -->
     <string name="models_group_piper">Piper TTS (Fast · Vietnamese &amp; Multilingual)</string>
     <string name="models_group_kokoro">Kokoro TTS (Natural · Multi-speaker)</string>
-    <string name="models_group_vieneu">VieNeu-TTS v3 (Vietnamese Nano &amp; Turbo GGUF)</string>
+    <string name="models_group_vieneu">VieNeu-TTS v3 (Nano · Turbo ONNX 48kHz · GGUF)</string>
     <string name="models_status_not_installed">Not installed</string>
+    <string name="models_status_local_import_ready">Local import required (.gguf + .onnx)</string>
+    <string name="models_local_import_hint">Required: .gguf + MOSS .onnx codec (optional: sea_g2p.bin, voices_turbo.json)</string>
     <string name="models_status_queued">Queued…</string>
     <string name="models_status_downloading">Downloading %1$s / %2$s</string>
     <string name="models_status_verifying">Verifying SHA-256…</string>
@@ -169,7 +174,7 @@
     <string name="hardware_cpu_summary">CPU: %1$d big cores · %2$d threads · %3$s · %4$d MB free RAM</string>
     <string name="hardware_gpu_summary">GPU: %1$s</string>
     <string name="hardware_gpu_unavailable">No compatible Vulkan GPU detected (using CPU)</string>
-    <string name="hardware_fallback_hint">Piper, Kokoro, and VieNeu-TTS v3 Nano run on CPU ONNX Runtime for stability. AUTO keeps Vulkan reserved for future GPU-accelerated models.</string>
+    <string name="hardware_fallback_hint">VieNeu-TTS v3 Turbo &amp; Large GGUF models use Vulkan GPU offload (with automatic partial-layer &amp; CPU fallback). Piper, Kokoro, and Nano run on CPU ONNX Runtime.</string>
 
     <!-- Update Dialog -->
     <string name="update_available_title">Update %1$s available</string>
@@ -232,4 +237,17 @@
     <string name="export_format_m4a_desc">Compact high-compatibility audio file</string>
     <string name="library_exporting_m4a">Encoding M4A…</string>
     <string name="library_export_failed">Export failed: %1$s</string>
+
+    <!-- Acoustic Waveform & Console UI -->
+    <string name="cd_waveform_seek">Audio waveform seek bar</string>
+    <string name="cd_acoustic_wave">Acoustic waveform monitor</string>
+    <string name="studio_console_monitor">Acoustic monitor</string>
+    <string name="studio_console_idle">Ready · %1$s</string>
+    <string name="library_inspector_empty_title">Select an audio clip</string>
+    <string name="library_inspector_empty_body">Tap any recording on the left to inspect details, scrub the acoustic waveform, or export.</string>
+    <string name="library_inspector_voice">Voice</string>
+    <string name="library_inspector_duration">Duration</string>
+    <string name="library_inspector_size">File size</string>
+    <string name="library_inspector_tokens">Tokens</string>
+    <string name="library_inspector_created">Created</string>
 </resources>

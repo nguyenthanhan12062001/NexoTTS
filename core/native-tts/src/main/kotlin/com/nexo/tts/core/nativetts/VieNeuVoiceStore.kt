@@ -16,6 +16,17 @@ data class VieNeuVoiceData(
   val styleTokens: FloatArray, // [50 * 256]
 )
 
+data class VieNeuTurboVoiceData(
+  val name: String,
+  val gender: String,
+  val description: String,
+  val region: String = "",
+  val featuredRank: Int? = null,
+  val aliases: List<String> = emptyList(),
+  val speakerEmb: FloatArray, // [192]
+  val codes: List<IntArray>?, // [T, 16]
+)
+
 @Serializable
 data class ClonedVoiceRecord(
   val id: String,
@@ -28,6 +39,17 @@ data class ClonedVoiceRecord(
 )
 
 @Serializable
+data class ClonedTurboVoiceRecord(
+  val id: String,
+  val name: String,
+  val gender: String,
+  val description: String = "",
+  val createdAtEpochMs: Long = 0L,
+  val speakerEmb: List<Float>,
+  val codes: List<List<Int>> = emptyList(),
+)
+
+@Serializable
 private data class VoicesJsonRoot(
   @SerialName("default_voice") val defaultVoice: String? = null,
   val presets: Map<String, VoicesJsonPreset> = emptyMap(),
@@ -37,10 +59,33 @@ private data class VoicesJsonRoot(
 private data class VoicesJsonPreset(
   val description: String = "",
   val gender: String = "",
+  val region: String = "",
+  val featured: Int? = null,
+  val aliases: List<String> = emptyList(),
   @SerialName("ref_seconds") val refSeconds: Float = 5.0f,
   @SerialName("speaker_emb") val speakerEmb: List<Float> = emptyList(),
   val style: List<List<Float>> = emptyList(),
+  val codes: List<List<Int>>? = null,
 )
+
+data class LoadedTurboVoices(
+  val defaultVoice: String?,
+  val voices: Map<String, VieNeuTurboVoiceData>,
+  val aliases: Map<String, String>,
+) {
+  fun resolveName(name: String?): String? {
+    if (name.isNullOrBlank()) return null
+    if (voices.containsKey(name)) return name
+    val target = aliases[name]
+    return if (target != null && voices.containsKey(target)) target else null
+  }
+
+  fun sortedEntries(): List<VieNeuTurboVoiceData> =
+    voices.values.sortedWith(
+      compareBy<VieNeuTurboVoiceData> { it.featuredRank == null }
+        .thenBy { it.featuredRank ?: 0 },
+    )
+}
 
 object VieNeuVoiceStore {
   private val json = Json { ignoreUnknownKeys = true }
@@ -48,6 +93,8 @@ object VieNeuVoiceStore {
   const val STYLE_LEN = 50
   const val STYLE_DIM = 256
   const val CLONE_FILE_SUFFIX = ".nexo_voice.json"
+  const val TURBO_CLONE_FILE_SUFFIX = ".nexo_turbo_voice.json"
+  private const val BUNDLED_TURBO_VOICES_RESOURCE = "vieneu/voices_v3_turbo.json"
 
   fun loadPresets(voicesJsonFile: File): Pair<String?, Map<String, VieNeuVoiceData>> {
     if (!voicesJsonFile.isFile) return null to emptyMap()
@@ -80,6 +127,66 @@ object VieNeuVoiceStore {
     return parsed.defaultVoice to out
   }
 
+  /**
+   * Loads curated v3 Turbo preset voices from [voicesJsonFile] overlaid on the bundled
+   * `voices_v3_turbo.json` resource (so all 25 presets work out of the box, and any custom
+   * model-shipped `voices_v3_turbo.json` adds/overrides entries and default voice).
+   */
+  fun loadTurboPresets(voicesJsonFile: File? = null): LoadedTurboVoices {
+    val merged = linkedMapOf<String, VieNeuTurboVoiceData>()
+    val aliasMap = linkedMapOf<String, String>()
+    var defaultVoice: String? = null
+
+    fun ingest(root: VoicesJsonRoot) {
+      for ((name, p) in root.presets) {
+        if (p.speakerEmb.size != SPEAKER_EMB_DIM) continue
+        val rawCodes = p.codes?.map { row -> row.toIntArray() }
+        val cleanCodes = VieNeuTurboUtils.stripEncoderPadFrame(rawCodes)
+        val featuredRank = p.featured?.takeIf { it > 0 }
+        merged[name] = VieNeuTurboVoiceData(
+          name = name,
+          gender = p.gender,
+          description = p.description,
+          region = p.region,
+          featuredRank = featuredRank,
+          aliases = p.aliases,
+          speakerEmb = p.speakerEmb.toFloatArray(),
+          codes = cleanCodes,
+        )
+        for (alias in p.aliases) {
+          if (alias.isNotBlank() && alias != name) {
+            aliasMap[alias] = name
+          }
+        }
+      }
+      if (!root.defaultVoice.isNullOrBlank() && merged.containsKey(root.defaultVoice)) {
+        defaultVoice = root.defaultVoice
+      }
+    }
+
+    VieNeuVoiceStore::class.java.classLoader
+      ?.getResourceAsStream(BUNDLED_TURBO_VOICES_RESOURCE)
+      ?.use { stream ->
+        val raw = stream.bufferedReader(Charsets.UTF_8).readText()
+        runCatching { json.decodeFromString<VoicesJsonRoot>(raw) }.getOrNull()?.let(::ingest)
+      }
+
+    if (voicesJsonFile != null && voicesJsonFile.isFile && voicesJsonFile.length() > 0L) {
+      runCatching {
+        json.decodeFromString<VoicesJsonRoot>(voicesJsonFile.readText(Charsets.UTF_8))
+      }.getOrNull()?.let(::ingest)
+    }
+
+    if (defaultVoice == null) {
+      defaultVoice = merged.keys.firstOrNull()
+    }
+    return LoadedTurboVoices(
+      defaultVoice = defaultVoice,
+      voices = merged,
+      aliases = aliasMap,
+    )
+  }
+
   fun saveClonedVoice(
     cloningDir: File,
     name: String,
@@ -106,6 +213,31 @@ object VieNeuVoiceStore {
     return record
   }
 
+  fun saveClonedTurboVoice(
+    cloningDir: File,
+    name: String,
+    gender: String,
+    speakerEmb: FloatArray,
+    codes: List<IntArray>,
+    description: String = "Turbo 48kHz · Voice Cloning",
+  ): ClonedTurboVoiceRecord {
+    require(speakerEmb.size == SPEAKER_EMB_DIM) { "Expected 192 speaker embedding floats" }
+    cloningDir.mkdirs()
+    val id = UUID.randomUUID().toString().replace("-", "").take(10)
+    val record = ClonedTurboVoiceRecord(
+      id = id,
+      name = name.trim(),
+      gender = gender.ifBlank { "Đa dạng" },
+      description = description,
+      createdAtEpochMs = System.currentTimeMillis(),
+      speakerEmb = speakerEmb.map { ((it * 1_000_000.0).roundToLong() / 1_000_000.0).toFloat() },
+      codes = codes.map { it.toList() },
+    )
+    val file = File(cloningDir, "$id$TURBO_CLONE_FILE_SUFFIX")
+    file.writeText(json.encodeToString(record), Charsets.UTF_8)
+    return record
+  }
+
   fun listClonedVoices(cloningDir: File): List<ClonedVoiceRecord> {
     if (!cloningDir.isDirectory) return emptyList()
     return cloningDir.listFiles()
@@ -118,11 +250,23 @@ object VieNeuVoiceStore {
       ?: emptyList()
   }
 
+  fun listClonedTurboVoices(cloningDir: File): List<ClonedTurboVoiceRecord> {
+    if (!cloningDir.isDirectory) return emptyList()
+    return cloningDir.listFiles()
+      ?.filter { it.isFile && it.name.endsWith(TURBO_CLONE_FILE_SUFFIX) }
+      ?.mapNotNull { file ->
+        runCatching { json.decodeFromString<ClonedTurboVoiceRecord>(file.readText(Charsets.UTF_8)) }.getOrNull()
+      }
+      ?.filter { it.speakerEmb.size == SPEAKER_EMB_DIM }
+      ?.sortedByDescending { it.createdAtEpochMs }
+      ?: emptyList()
+  }
+
   fun loadClonedVoice(cloningDir: File, idOrPath: String): VieNeuVoiceData? {
     val file = if (idOrPath.endsWith(CLONE_FILE_SUFFIX) && File(idOrPath).isFile) {
       File(idOrPath)
     } else {
-      val cleanId = idOrPath.removePrefix("clone:")
+      val cleanId = idOrPath.removePrefix("clone:").removePrefix("clone_")
       File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX")
     }
     if (!file.isFile) return null
@@ -138,8 +282,39 @@ object VieNeuVoiceStore {
     )
   }
 
+  fun loadClonedTurboVoice(cloningDir: File, idOrPath: String): VieNeuTurboVoiceData? {
+    val file = if (idOrPath.endsWith(TURBO_CLONE_FILE_SUFFIX) && File(idOrPath).isFile) {
+      File(idOrPath)
+    } else {
+      val cleanId = idOrPath
+        .removePrefix("clone_turbo:")
+        .removePrefix("clone_turbo_")
+        .removePrefix("clone:")
+        .removePrefix("clone_")
+      File(cloningDir, "$cleanId$TURBO_CLONE_FILE_SUFFIX")
+    }
+    if (!file.isFile) return null
+    val rec = runCatching { json.decodeFromString<ClonedTurboVoiceRecord>(file.readText(Charsets.UTF_8)) }.getOrNull()
+      ?: return null
+    if (rec.speakerEmb.size != SPEAKER_EMB_DIM) return null
+    val codes = rec.codes.takeIf { it.isNotEmpty() }?.map { it.toIntArray() }
+    return VieNeuTurboVoiceData(
+      name = rec.name,
+      gender = rec.gender,
+      description = rec.description,
+      speakerEmb = rec.speakerEmb.toFloatArray(),
+      codes = VieNeuTurboUtils.stripEncoderPadFrame(codes),
+    )
+  }
+
   fun deleteClonedVoice(cloningDir: File, id: String): Boolean {
-    val cleanId = id.removePrefix("clone:").removePrefix("clone_")
-    return File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX").delete()
+    val cleanId = id
+      .removePrefix("clone_turbo:")
+      .removePrefix("clone_turbo_")
+      .removePrefix("clone:")
+      .removePrefix("clone_")
+    val nanoDeleted = File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX").delete()
+    val turboDeleted = File(cloningDir, "$cleanId$TURBO_CLONE_FILE_SUFFIX").delete()
+    return nanoDeleted || turboDeleted
   }
 }
