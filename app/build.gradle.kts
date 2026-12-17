@@ -13,7 +13,7 @@ val resolvedVersionCode: Int = (rootProject.extra["nexoAppVersionCode"] as? Int)
 val resolvedVersionName: String = (rootProject.extra["nexoAppVersionName"] as? String) ?: "1.0.0"
 val resolvedChannel: String = (rootProject.extra["nexoAppChannel"] as? String) ?: "stable"
 val resolvedMinSupported: Int = (rootProject.extra["nexoMinSupportedVersionCode"] as? Int) ?: 1
-val resolvedRepoUrl: String = (rootProject.extra["nexoGithubRepoUrl"] as? String) ?: "https://github.com/nexo-tts/NexoTTS"
+val resolvedRepoUrl: String = (rootProject.extra["nexoGithubRepoUrl"] as? String) ?: "https://github.com/nguyenthanhan12062001/NexoTTS"
 
 android {
   namespace = "com.example"

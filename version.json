@@ -3,9 +3,9 @@
   "applicationId": "com.nexo.tts",
   "appName": "NexoTTS",
   "repository": {
-    "owner": "nexo-tts",
+    "owner": "nguyenthanhan12062001",
     "name": "NexoTTS",
-    "url": "https://github.com/nexo-tts/NexoTTS"
+    "url": "https://github.com/nguyenthanhan12062001/NexoTTS"
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
