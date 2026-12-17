@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "systemName": "NexoTTS Workflow Lifecycle",
+  "wfVersion": "1.0.0",
+  "wfTagPrefix": "wf-v",
+  "currentTag": "wf-v1.0.0",
+  "compatibleFromAppVersionCode": 1,
+  "trackedPaths": [
+    ".github/workflows/",
+    ".github/actions/",
+    ".github/scripts/",
+    ".github/workflow-manifest.json",
+    "gradle/versioning.gradle.kts"
+  ],
+  "changeRules": {
+    "patch": "Typo fixes, log improvements, cache tuning, or non-functional script cleanup. Tag optional.",
+    "minor": "Backward-compatible new checks, optional inputs, or additional diagnostics. Recommended wf-vX.Y.0 tag.",
+    "major": "Breaking changes to reusable workflow inputs/outputs, signing env vars, artifact names, or release channel semantics. Mandatory wf-vX.0.0 tag and compatibleFromAppVersionCode review."
+  },
+  "workflows": {
+    "ci.yml": {
+      "purpose": "Continuous integration validation, unit tests, and debug verification.",
+      "triggers": ["push", "pull_request"]
+    },
+    "workflow-governance.yml": {
+      "purpose": "Validates YAML syntax, DAG dependencies, permission/secret changes, and workflow compatibility.",
+      "triggers": ["push", "pull_request"]
+    },
+    "_reusable-android-build.yml": {
+      "purpose": "Shared validation, NDK/Kotlin build, signing, changelog, and provenance generation.",
+      "triggers": ["workflow_call"]
+    },
+    "release-beta.yml": {
+      "purpose": "Independent Beta pre-release pipeline (never replaces Stable Latest).",
+      "triggers": ["workflow_dispatch", "push:tags:beta-v*"]
+    },
+    "release-stable.yml": {
+      "purpose": "Independent Stable release pipeline (marks GitHub Latest Release).",
+      "triggers": ["workflow_dispatch", "push:tags:v*"]
+    }
+  },
+  "milestones": [
+    {
+      "wfVersion": "1.0.0",
+      "tag": "wf-v1.0.0",
+      "changeType": "major",
+      "compatible": true,
+      "summary": "Initial governed CI/CD, independent Stable/Beta release pipelines, NDK Vulkan toolchain, and provenance tracking."
+    }
+  ]
+}

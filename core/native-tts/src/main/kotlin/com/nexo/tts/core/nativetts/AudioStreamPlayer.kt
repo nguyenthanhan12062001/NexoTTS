@@ -1,0 +1,229 @@
+package com.nexo.tts.core.nativetts
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PlaybackUiState(
+  val isPlaying: Boolean = false,
+  val currentFilePath: String? = null,
+  val title: String = "",
+  val subtitle: String = "",
+  val positionMs: Long = 0L,
+  val durationMs: Long = 0L,
+) {
+  val progress: Float
+    get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+}
+
+class AudioStreamPlayer {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val _state = MutableStateFlow(PlaybackUiState())
+  val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+  private var mediaPlayer: MediaPlayer? = null
+  private var tickerJob: Job? = null
+  private var streamTrack: AudioTrack? = null
+  private var streamSampleRate = 0
+
+  @Synchronized
+  fun writeStreamingPcm(samples: FloatArray, sampleRate: Int) {
+    if (samples.isEmpty() || sampleRate <= 0) return
+    if (streamTrack == null || streamSampleRate != sampleRate) {
+      releaseStreamTrack()
+      val minBuf = AudioTrack.getMinBufferSize(
+        sampleRate,
+        AudioFormat.CHANNEL_OUT_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+      ).coerceAtLeast(4096)
+      streamTrack = AudioTrack.Builder()
+        .setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        )
+        .setAudioFormat(
+          AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        )
+        .setBufferSizeInBytes(minBuf * 2)
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .build()
+        .also { it.play() }
+      streamSampleRate = sampleRate
+    }
+    val pcm16 = ShortArray(samples.size) { i ->
+      (samples[i].coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
+    }
+    streamTrack?.write(pcm16, 0, pcm16.size, AudioTrack.WRITE_BLOCKING)
+  }
+
+  @Synchronized
+  fun releaseStreamTrack() {
+    runCatching {
+      streamTrack?.stop()
+      streamTrack?.release()
+    }
+    streamTrack = null
+    streamSampleRate = 0
+  }
+
+  fun playFile(filePath: String, title: String, subtitle: String) {
+    stop()
+    scope.launch {
+      val file = File(filePath)
+      if (!file.isFile) return@launch
+      val mp = MediaPlayer()
+      runCatching {
+        mp.setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        )
+        mp.setDataSource(filePath)
+        mp.prepare()
+        mp.setOnCompletionListener {
+          _state.value = _state.value.copy(isPlaying = false, positionMs = _state.value.durationMs)
+          tickerJob?.cancel()
+        }
+        mp.start()
+        mediaPlayer = mp
+        _state.value = PlaybackUiState(
+          isPlaying = true,
+          currentFilePath = filePath,
+          title = title,
+          subtitle = subtitle,
+          positionMs = 0L,
+          durationMs = mp.duration.toLong().coerceAtLeast(0L),
+        )
+        startTicker()
+      }.onFailure {
+        runCatching { mp.release() }
+      }
+    }
+  }
+
+  fun togglePlayPause() {
+    val mp = mediaPlayer ?: return
+    if (mp.isPlaying) {
+      mp.pause()
+      tickerJob?.cancel()
+      _state.value = _state.value.copy(isPlaying = false)
+    } else {
+      mp.start()
+      _state.value = _state.value.copy(isPlaying = true)
+      startTicker()
+    }
+  }
+
+  fun seekTo(positionMs: Long) {
+    val mp = mediaPlayer ?: return
+    val clamped = positionMs.coerceIn(0L, _state.value.durationMs)
+    runCatching {
+      mp.seekTo(clamped.toInt())
+      _state.value = _state.value.copy(positionMs = clamped)
+    }
+  }
+
+  fun stop() {
+    tickerJob?.cancel()
+    tickerJob = null
+    runCatching {
+      mediaPlayer?.stop()
+      mediaPlayer?.release()
+    }
+    mediaPlayer = null
+    releaseStreamTrack()
+    _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+  }
+
+  private fun startTicker() {
+    tickerJob?.cancel()
+    tickerJob = scope.launch {
+      while (isActive) {
+        val mp = mediaPlayer
+        if (mp != null && mp.isPlaying) {
+          _state.value = _state.value.copy(positionMs = mp.currentPosition.toLong())
+        }
+        delay(200)
+      }
+    }
+  }
+}
+
+class WavFileWriter(private val targetFile: File) {
+  private var raf: RandomAccessFile? = null
+  private var dataBytes = 0L
+
+  private fun ensureHeader(sampleRate: Int) {
+    if (raf != null) return
+    targetFile.parentFile?.mkdirs()
+    val f = RandomAccessFile(targetFile, "rw")
+    f.setLength(0)
+    f.write(ByteArray(44))
+    raf = f
+  }
+
+  fun appendFloatSamples(samples: FloatArray, sampleRate: Int) {
+    if (samples.isEmpty()) return
+    ensureHeader(sampleRate)
+    val bytes = ByteArray(samples.size * 2)
+    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    for (s in samples) {
+      val q = (s.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
+      bb.putShort(q)
+    }
+    raf?.write(bytes)
+    dataBytes += bytes.size
+  }
+
+  fun finish(sampleRate: Int) {
+    val f = raf ?: return
+    val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+    val byteRate = sampleRate * 2L
+    header.put("RIFF".toByteArray(Charsets.US_ASCII))
+    header.putInt((36L + dataBytes).toInt())
+    header.put("WAVE".toByteArray(Charsets.US_ASCII))
+    header.put("fmt ".toByteArray(Charsets.US_ASCII))
+    header.putInt(16) // PCM chunk size
+    header.putShort(1) // PCM format
+    header.putShort(1) // Mono
+    header.putInt(sampleRate)
+    header.putInt(byteRate.toInt())
+    header.putShort(2) // Block align
+    header.putShort(16) // Bits per sample
+    header.put("data".toByteArray(Charsets.US_ASCII))
+    header.putInt(dataBytes.toInt())
+    f.seek(0)
+    f.write(header.array())
+    f.close()
+    raf = null
+  }
+
+  fun abortAndDelete() {
+    runCatching { raf?.close() }
+    raf = null
+    runCatching { targetFile.delete() }
+  }
+}

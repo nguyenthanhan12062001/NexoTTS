@@ -1,0 +1,6 @@
+{
+  "name": "NexoTTS",
+  "description": "Offline and Online Text-to-Speech Studio supporting Piper, Kokoro, and VieNeu-TTS v3 with CPU/GPU hardware runtime and System TTS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

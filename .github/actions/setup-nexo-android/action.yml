@@ -1,0 +1,52 @@
+name: "Setup NexoTTS Android & NDK Toolchain"
+description: "Configures JDK 17, Gradle, Android SDK 36, NDK, CMake, and Vulkan glslc shader compiler."
+
+inputs:
+  java-version:
+    description: "JDK major version matching AGP 9.1.1 requirements"
+    required: false
+    default: "17"
+  ndk-version:
+    description: "Android NDK version"
+    required: false
+    default: "27.2.12479018"
+  cmake-version:
+    description: "CMake version"
+    required: false
+    default: "3.22.1"
+  install-ndk:
+    description: "Whether to install NDK, CMake, and glslc for C++ native builds"
+    required: false
+    default: "true"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup JDK
+      uses: actions/setup-java@v4
+      with:
+        distribution: "temurin"
+        java-version: ${{ inputs.java-version }}
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+
+    - name: Install Android NDK, CMake & glslc
+      if: ${{ inputs.install-ndk == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        yes | sdkmanager --licenses >/dev/null || true
+        sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+          "ndk;${{ inputs.ndk-version }}" "cmake;${{ inputs.cmake-version }}"
+        NDK_GLSLC="${ANDROID_SDK_ROOT}/ndk/${{ inputs.ndk-version }}/shader-tools/linux-x86_64/glslc"
+        if [ -x "$NDK_GLSLC" ]; then
+          echo "$(dirname "$NDK_GLSLC")" >> "$GITHUB_PATH"
+          echo "Found NDK glslc at $NDK_GLSLC"
+        else
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslc
+        fi
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4

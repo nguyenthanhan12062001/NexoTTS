@@ -1,0 +1,46 @@
+name: NexoTTS CI
+
+on:
+  push:
+    branches: [main, master, develop]
+    paths-ignore:
+      - "*.md"
+  pull_request:
+    branches: [main, master, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexotts-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-version-and-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Full History
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate Workflows
+        run: python3 .github/scripts/validate_workflows.py .
+
+      - name: Setup JDK & Validate App Version
+        uses: ./.github/actions/setup-nexo-android
+        with:
+          install-ndk: "false"
+
+      - name: Validate Stable & Beta Manifests
+        run: |
+          ./gradlew validateAppVersion -PreleaseChannel=stable -PstrictGit=true
+          ./gradlew validateAppVersion -PreleaseChannel=beta -PstrictGit=true
+
+  build-and-test:
+    needs: validate-version-and-workflows
+    uses: ./.github/workflows/_reusable-android-build.yml
+    with:
+      channel: stable
+      build_type: debug
+      strict_git: true

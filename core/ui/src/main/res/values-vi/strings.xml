@@ -1,0 +1,168 @@
+<resources>
+    <!-- Điều hướng & Thanh tiêu đề -->
+    <string name="nav_studio">Studio</string>
+    <string name="nav_library">Thư viện</string>
+    <string name="title_studio">Studio</string>
+    <string name="title_library">Thư viện</string>
+    <string name="title_models">Quản lý model</string>
+    <string name="title_online_config">Dịch vụ Online</string>
+    <string name="title_settings">Cài đặt</string>
+
+    <!-- Chế độ -->
+    <string name="mode_offline">Offline</string>
+    <string name="mode_online">Online</string>
+
+    <!-- Hành động chung -->
+    <string name="action_ok">OK</string>
+    <string name="action_cancel">Hủy</string>
+    <string name="action_close">Đóng</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_share">Chia sẻ</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_rename">Đổi tên</string>
+    <string name="action_export">Xuất tệp</string>
+    <string name="action_play">Phát</string>
+    <string name="action_pause">Tạm dừng</string>
+    <string name="action_undo">Hoàn tác</string>
+    <string name="action_reset">Đặt lại</string>
+    <string name="action_apply">Áp dụng</string>
+    <string name="action_download">Tải xuống</string>
+    <string name="action_resume">Tiếp tục</string>
+    <string name="action_import_files">Nhập tệp từ máy</string>
+    <string name="action_open_models">Mở quản lý model</string>
+    <string name="action_configure_online">Cấu hình Online</string>
+    <string name="cd_settings">Mở cài đặt</string>
+    <string name="cd_back">Quay lại</string>
+    <string name="cd_paste">Dán văn bản</string>
+    <string name="cd_open_file">Mở tệp văn bản</string>
+    <string name="cd_clear_text">Xóa văn bản</string>
+    <string name="cd_decrease_value">Giảm giá trị</string>
+    <string name="cd_increase_value">Tăng giá trị</string>
+    <string name="cd_favorite">Đánh dấu yêu thích</string>
+
+    <!-- Studio -->
+    <string name="studio_input_hint">Nhập hoặc dán văn bản mà bạn muốn chuyển thành giọng nói…</string>
+    <string name="studio_stats_format">%1$d ký tự · ~%2$d %3$s · %4$d câu</string>
+    <string name="studio_voice_controls">Tùy chỉnh giọng đọc</string>
+    <string name="studio_generate">Tạo giọng nói</string>
+    <string name="studio_generating_progress">Đang xử lý %1$d/%2$d (%3$s)</string>
+    <string name="studio_preparing">Đang chuẩn bị engine…</string>
+    <string name="studio_finalizing">Đang hoàn tất tệp…</string>
+    <string name="studio_preview_voice">Nghe thử</string>
+    <string name="studio_preview_sample_vi">Xin chào, đây là giọng đọc thử của NexoTTS.</string>
+    <string name="studio_preview_sample_en">Hello, this is a NexoTTS voice preview.</string>
+    <string name="studio_result_ready">Âm thanh đã tạo</string>
+    <string name="studio_result_meta">%1$s · %2$d tokens · %3$s</string>
+    <string name="studio_clear_confirm_title">Xóa văn bản chưa lưu?</string>
+    <string name="studio_clear_confirm_body">Nội dung nháp hiện tại chưa được tạo âm thanh. Bạn vẫn muốn xóa?</string>
+    <string name="studio_replace_confirm_title">Thay thế âm thanh hiện tại?</string>
+    <string name="studio_replace_confirm_body">Âm thanh vừa tạo chưa được lưu vào Thư viện. Bạn muốn tạo bản mới?</string>
+    <string name="studio_saved_to_library">Đã lưu vào Thư viện</string>
+    <string name="studio_draft_saved">Đã lưu bản nháp</string>
+    <string name="studio_missing_model_error">Model Offline đã chọn chưa được cài đặt. Hãy mở Quản lý model để tải hoặc nhập tệp.</string>
+    <string name="studio_missing_online_key">Chưa cấu hình API Key Online. Hãy mở Cấu hình dịch vụ Online để nhập khóa.</string>
+
+    <!-- Điều khiển giọng đọc -->
+    <string name="control_speed">Tốc độ đọc</string>
+    <string name="control_volume">Âm lượng</string>
+    <string name="control_pause">Khoảng nghỉ giữa câu</string>
+    <string name="control_noise_scale">Độ biến thiên ngữ điệu</string>
+    <string name="control_speaker">Phong cách giọng</string>
+    <string name="control_voice_cloning">Mẫu giọng nhân bản</string>
+    <string name="control_voice_cloning_none">Giọng mặc định</string>
+    <string name="control_pick_cloning_wav">Chọn tệp WAV mẫu (3–10 giây)</string>
+
+    <!-- Bộ chọn giọng -->
+    <string name="picker_title">Chọn giọng đọc</string>
+    <string name="picker_search_hint">Tìm kiếm giọng đọc hoặc ngôn ngữ…</string>
+    <string name="picker_filter_all">Tất cả</string>
+    <string name="picker_filter_female">Nữ</string>
+    <string name="picker_filter_male">Nam</string>
+    <string name="picker_filter_favorites">Yêu thích</string>
+    <string name="picker_status_installed">Sẵn sàng</string>
+    <string name="picker_status_missing">Cần tải model</string>
+    <string name="picker_status_unconfigured">Cần cấu hình</string>
+
+    <!-- Thư viện -->
+    <string name="library_search_hint">Tìm kiếm tệp âm thanh…</string>
+    <string name="library_sort_newest">Mới nhất</string>
+    <string name="library_sort_name">Tên</string>
+    <string name="library_sort_duration">Thời lượng</string>
+    <string name="library_empty_title">Chưa có âm thanh nào</string>
+    <string name="library_empty_body">Hãy quay về Studio để tạo bản ghi âm đầu tiên của bạn.</string>
+    <string name="library_go_studio">Về Studio</string>
+    <string name="library_selected_count">Đã chọn %1$d mục</string>
+    <string name="library_delete_confirm_title">Xóa các mục đã chọn?</string>
+    <string name="library_delete_confirm_body">Bạn có chắc muốn xóa %1$d tệp âm thanh đã chọn?</string>
+    <string name="library_deleted_snackbar">Đã xóa %1$d mục</string>
+    <string name="library_rename_title">Đổi tên âm thanh</string>
+    <string name="library_exported">Đã xuất tệp âm thanh</string>
+
+    <!-- Quản lý Model -->
+    <string name="models_group_piper">Piper TTS (Nhanh · Tiếng Việt &amp; Đa ngôn ngữ)</string>
+    <string name="models_group_kokoro">Kokoro TTS (Tự nhiên · Đa giọng đọc)</string>
+    <string name="models_group_vieneu">VieNeu-TTS v3 (Tiếng Việt Nano &amp; Turbo GGUF)</string>
+    <string name="models_status_not_installed">Chưa tải</string>
+    <string name="models_status_queued">Đang chờ…</string>
+    <string name="models_status_downloading">Đang tải %1$s / %2$s</string>
+    <string name="models_status_verifying">Đang xác minh SHA-256…</string>
+    <string name="models_status_installed">Đã cài đặt (%1$s)</string>
+    <string name="models_status_failed">Lỗi: %1$s</string>
+    <string name="models_delete_confirm">Xóa toàn bộ tệp model %1$s khỏi máy?</string>
+
+    <!-- Dịch vụ Online -->
+    <string name="online_api_key_label">Khóa API (API Key)</string>
+    <string name="online_model_label">Model / Mã giọng</string>
+    <string name="online_test_connection">Kiểm tra kết nối</string>
+    <string name="online_status_verified">Đã kết nối</string>
+    <string name="online_status_unverified">Chưa cấu hình</string>
+
+    <!-- Cài đặt -->
+    <string name="settings_section_appearance">Giao diện</string>
+    <string name="settings_theme">Chủ đề</string>
+    <string name="settings_theme_light">Sáng</string>
+    <string name="settings_theme_dark">Tối</string>
+    <string name="settings_theme_system">Theo hệ thống</string>
+    <string name="settings_language">Ngôn ngữ ứng dụng</string>
+    <string name="settings_lang_system">Theo hệ thống</string>
+    <string name="settings_lang_vi">Tiếng Việt</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_section_hardware">Phần cứng &amp; System TTS</string>
+    <string name="settings_system_tts_title">Giọng đọc hệ thống Android</string>
+    <string name="settings_system_tts_subtitle">Chọn NexoTTS làm trình đọc mặc định toàn máy</string>
+    <string name="settings_section_audio">Âm thanh và tệp</string>
+    <string name="settings_auto_play">Tự phát ngay sau khi tạo</string>
+    <string name="settings_output_dir">Thư mục lưu</string>
+    <string name="settings_section_experience">Trải nghiệm</string>
+    <string name="settings_auto_draft">Tự động lưu bản nháp</string>
+    <string name="settings_haptics">Rung phản hồi nhẹ</string>
+    <string name="settings_section_updates">Cập nhật ứng dụng</string>
+    <string name="settings_current_version">Phiên bản %1$s (mã %2$d)</string>
+    <string name="settings_update_channel">Kênh cập nhật</string>
+    <string name="settings_repo_url">Liên kết GitHub Repo</string>
+    <string name="settings_check_updates">Kiểm tra cập nhật</string>
+    <string name="settings_checking_updates">Đang kiểm tra…</string>
+    <string name="settings_section_about">Giới thiệu</string>
+    <string name="settings_about_title">NexoTTS · Nguyen Thanh An+</string>
+    <string name="settings_about_desc">Công cụ chuyển văn bản thành giọng nói hỗ trợ cả Offline và Online (Piper, Kokoro, VieNeu-TTS v3), cho phép chọn giọng đọc, tùy chỉnh cách đọc, tạo và quản lý tệp âm thanh.</string>
+
+    <!-- Card Phần cứng -->
+    <string name="hardware_card_title">Tăng tốc phần cứng</string>
+    <string name="hardware_cpu_summary">CPU: %1$d nhân lớn · %2$d luồng · %3$s · còn %4$d MB RAM</string>
+    <string name="hardware_gpu_summary">GPU: %1$s</string>
+    <string name="hardware_gpu_unavailable">Không phát hiện GPU Vulkan tương thích (dùng CPU XNNPACK)</string>
+    <string name="hardware_fallback_hint">Chế độ AUTO bật Vulkan GPU cho VieNeu Turbo và tự động chuyển về CPU nếu khởi tạo lỗi.</string>
+
+    <!-- Hộp thoại cập nhật -->
+    <string name="update_available_title">Có bản cập nhật %1$s</string>
+    <string name="update_mandatory_notice">Phiên bản hiện tại thấp hơn mức hỗ trợ tối thiểu. Vui lòng cập nhật.</string>
+    <string name="update_open_release">Mở trang phát hành GitHub</string>
+    <string name="update_up_to_date_title">Đang ở bản mới nhất</string>
+    <string name="update_up_to_date_body">NexoTTS %1$s hiện là phiên bản mới nhất trên kênh này.</string>
+    <string name="update_error_title">Không kiểm tra được cập nhật</string>
+
+    <!-- Thông báo chạy nền -->
+    <string name="fgs_channel_name">Tổng hợp &amp; Phát giọng nói</string>
+    <string name="fgs_notification_title">NexoTTS đang tạo giọng nói</string>
+    <string name="fgs_notification_body">Đang chạy tổng hợp ngoại tuyến ở chế độ nền</string>
+</resources>

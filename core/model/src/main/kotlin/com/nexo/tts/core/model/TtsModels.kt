@@ -1,0 +1,110 @@
+package com.nexo.tts.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class EngineType {
+  PIPER,
+  KOKORO,
+  VIENEU_NANO,
+  VIENEU_TURBO,
+  ONLINE,
+}
+
+enum class ModelInstallStatus {
+  NOT_INSTALLED,
+  QUEUED,
+  DOWNLOADING,
+  PAUSED,
+  VERIFYING,
+  INSTALLED,
+  FAILED,
+}
+
+@Serializable
+data class ModelArtifactFile(
+  val relativePath: String,
+  val downloadUrl: String,
+  val sha256: String,
+  val bytes: Long,
+)
+
+@Serializable
+data class TtsModelSpec(
+  val id: String,
+  val name: String,
+  val engine: EngineType,
+  val languageCode: String,
+  val languageLabel: String,
+  val description: String,
+  val downloadSizeBytes: Long,
+  val installedSizeBytes: Long,
+  val sampleRateHz: Int,
+  val supportsVoiceCloning: Boolean = false,
+  val supportsNoiseControl: Boolean = false,
+  val supportsStyleSpeaker: Boolean = false,
+  val files: List<ModelArtifactFile> = emptyList(),
+  val defaultVoices: List<VoiceProfile> = emptyList(),
+)
+
+@Serializable
+data class VoiceProfile(
+  val id: String,
+  val modelId: String,
+  val name: String,
+  val languageCode: String,
+  val languageLabel: String,
+  val gender: String,
+  val styleTag: String,
+  val engine: EngineType,
+  val speakerId: Int = 0,
+  val isOnline: Boolean = false,
+  val isFavorite: Boolean = false,
+)
+
+@Serializable
+data class TtsSynthesisParams(
+  val speed: Float = 1.0f,
+  val volume: Float = 1.0f,
+  val pauseMs: Int = 220,
+  val noiseScale: Float = 0.667f,
+  val speakerId: Int = 0,
+  val referenceAudioPath: String? = null,
+)
+
+data class TextChunk(
+  val index: Int,
+  val text: String,
+  val estimatedTokens: Int,
+)
+
+data class TokenEstimate(
+  val characters: Int,
+  val words: Int,
+  val estimatedTokens: Int,
+  val chunkCount: Int,
+  val billingUnitLabel: String,
+)
+
+sealed interface SynthesisState {
+  data object Ready : SynthesisState
+  data object Preparing : SynthesisState
+  data class Processing(
+    val completedChunks: Int,
+    val totalChunks: Int,
+    val activeBackend: String,
+  ) : SynthesisState {
+    val progress: Float?
+      get() = if (totalChunks > 0) (completedChunks.toFloat() / totalChunks).coerceIn(0f, 1f) else null
+  }
+  data object Finalizing : SynthesisState
+  data class Success(
+    val outputPath: String,
+    val durationMs: Long,
+    val tokensProcessed: Int,
+    val elapsedMs: Long,
+    val backendUsed: String,
+  ) : SynthesisState
+  data class Failed(val message: String, val recoverableAction: String? = null) : SynthesisState
+  data object Cancelled : SynthesisState
+}

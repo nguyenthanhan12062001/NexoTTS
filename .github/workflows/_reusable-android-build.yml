@@ -1,0 +1,139 @@
+name: Reusable Android Build & Validation
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "Release channel: stable or beta"
+        required: true
+        type: string
+      build_type:
+        description: "debug or release"
+        required: true
+        type: string
+      strict_git:
+        description: "Require full Git history verification"
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      RELEASE_KEYSTORE_BASE64:
+        required: false
+      RELEASE_STORE_PASSWORD:
+        required: false
+      RELEASE_KEY_PASSWORD:
+        required: false
+      RELEASE_KEY_ALIAS:
+        required: false
+    outputs:
+      version_name:
+        description: "Resolved app versionName"
+        value: ${{ jobs.build.outputs.version_name }}
+      version_code:
+        description: "Resolved app versionCode"
+        value: ${{ jobs.build.outputs.version_code }}
+      release_tag:
+        description: "Resolved app Git tag"
+        value: ${{ jobs.build.outputs.release_tag }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - name: Checkout Full Repository History
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Android, NDK & Gradle
+        uses: ./.github/actions/setup-nexo-android
+        with:
+          install-ndk: "true"
+
+      - name: Read Version Metadata
+        id: meta
+        run: |
+          python3 - << 'PY'
+          import json, os
+          data = json.load(open("version.json"))
+          ch = data["channels"]["${{ inputs.channel }}"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version_name={ch['versionName']}\n")
+              out.write(f"version_code={ch['versionCode']}\n")
+              out.write(f"release_tag={ch['tag']}\n")
+          PY
+
+      - name: Validate App Version & Git History
+        run: |
+          ./gradlew validateAppVersion \
+            -PreleaseChannel=${{ inputs.channel }} \
+            -PstrictGit=${{ inputs.strict_git }}
+
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest -PreleaseChannel=${{ inputs.channel }}
+
+      - name: Decode Signing Keystore (Release)
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEY_ALIAS_SECRET: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "${KEYSTORE_B64}" ]; then
+            echo "ERROR: Missing RELEASE_KEYSTORE_BASE64 secret." >&2
+            exit 1
+          fi
+          if [ -n "${KEY_ALIAS_SECRET}" ] && [ "${KEY_ALIAS_SECRET}" != "upload" ]; then
+            echo "WARNING: Expected key alias 'upload' in app/build.gradle.kts, secret is '${KEY_ALIAS_SECRET}'."
+          fi
+          echo "${KEYSTORE_B64}" | base64 -d > "${RUNNER_TEMP}/nexo-upload.jks"
+          echo "KEYSTORE_PATH=${RUNNER_TEMP}/nexo-upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build Debug Artifacts
+        if: ${{ inputs.build_type == 'debug' }}
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PreleaseChannel=${{ inputs.channel }} \
+            -PforceNativeBuild=true
+
+      - name: Build Signed Release APK & AAB
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease \
+            -PreleaseChannel=${{ inputs.channel }} \
+            -PforceNativeBuild=true
+
+      - name: Generate Channel Changelog & Release Notes
+        run: ./gradlew generateChangelog -PreleaseChannel=${{ inputs.channel }}
+
+      - name: Stage Artifacts & Provenance
+        env:
+          NEXO_CHANNEL: ${{ inputs.channel }}
+        run: |
+          mkdir -p dist-artifacts
+          find app/build/outputs/apk -name "*.apk" -exec cp {} dist-artifacts/ \;
+          find app/build/outputs/bundle -name "*.aab" -exec cp {} dist-artifacts/ \; || true
+          cp build/release/RELEASE_NOTES.md dist-artifacts/
+          cp CHANGELOG.md dist-artifacts/
+          python3 .github/scripts/generate_provenance.py \
+            dist-artifacts/provenance.json \
+            "${{ inputs.channel }}" \
+            dist-artifacts/*.apk dist-artifacts/*.aab
+          (cd dist-artifacts && sha256sum *.apk *.aab 2>/dev/null > SHA256SUMS.txt || true)
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexotts-${{ inputs.channel }}-${{ inputs.build_type }}-artifacts
+          path: dist-artifacts/
+          if-no-files-found: error
+          retention-days: 14

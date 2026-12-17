@@ -1,0 +1,2 @@
+-keep class com.nexo.tts.core.nativetts.NativeTtsBridge { *; }
+-keep class com.nexo.tts.core.nativetts.NativeAudioSink { *; }

@@ -1,0 +1,66 @@
+name: Release Beta
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "beta-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-beta
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/_reusable-android-build.yml
+    with:
+      channel: beta
+      build_type: release
+      strict_git: true
+    secrets:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Full History
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Signed Beta Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: nexotts-beta-release-artifacts
+          path: dist-artifacts
+
+      - name: Verify Non-Duplicate Release Tag
+        run: |
+          TAG="${{ needs.build.outputs.release_tag }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "ERROR: Beta tag '${TAG}' already exists. Bump beta versionCode/versionName before releasing." >&2
+            exit 1
+          fi
+
+      - name: Publish Beta Pre-Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          name: "NexoTTS Beta ${{ needs.build.outputs.version_name }}"
+          body_path: dist-artifacts/RELEASE_NOTES.md
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            dist-artifacts/*.apk
+            dist-artifacts/*.aab
+            dist-artifacts/SHA256SUMS.txt
+            dist-artifacts/provenance.json
+            dist-artifacts/CHANGELOG.md

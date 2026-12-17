@@ -1,0 +1,66 @@
+name: Release Stable
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v[0-9]*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-stable
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/_reusable-android-build.yml
+    with:
+      channel: stable
+      build_type: release
+      strict_git: true
+    secrets:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Full History
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Signed Stable Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: nexotts-stable-release-artifacts
+          path: dist-artifacts
+
+      - name: Verify Non-Duplicate Release Tag
+        run: |
+          TAG="${{ needs.build.outputs.release_tag }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "ERROR: Stable tag '${TAG}' already exists. Bump stable versionCode/versionName before releasing." >&2
+            exit 1
+          fi
+
+      - name: Publish Stable Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          name: "NexoTTS ${{ needs.build.outputs.version_name }}"
+          body_path: dist-artifacts/RELEASE_NOTES.md
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            dist-artifacts/*.apk
+            dist-artifacts/*.aab
+            dist-artifacts/SHA256SUMS.txt
+            dist-artifacts/provenance.json
+            dist-artifacts/CHANGELOG.md

@@ -1,0 +1,181 @@
+package com.nexo.tts.core.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.nexo.tts.core.model.ModelInstallStatus
+import com.nexo.tts.core.model.TtsModelSpec
+import com.nexo.tts.core.nativetts.ResolvedModelPaths
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+
+data class ModelInstallState(
+  val spec: TtsModelSpec,
+  val status: ModelInstallStatus,
+  val downloadedBytes: Long = 0L,
+  val totalBytes: Long = spec.downloadSizeBytes,
+  val installedBytesOnDisk: Long = 0L,
+  val errorMessage: String? = null,
+) {
+  val progress: Float
+    get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+}
+
+class ModelRepository(private val context: Context) {
+  private val workManager = WorkManager.getInstance(context)
+
+  fun modelDirectory(modelId: String): File = File(context.filesDir, "models/$modelId")
+
+  fun voiceCloningRefDir(): File = File(context.filesDir, "voice_cloning_refs").apply { mkdirs() }
+
+  fun observeModels(): Flow<List<ModelInstallState>> {
+    val workFlows = ModelCatalog.offlineModels.map { spec ->
+      workManager.getWorkInfosForUniqueWorkFlow(workName(spec.id)).combine(flow { emit(Unit) }) { infos, _ ->
+        mapState(spec, infos)
+      }
+    }
+    return combine(workFlows) { it.toList() }
+  }
+
+  fun isModelInstalled(modelId: String): Boolean {
+    val dir = modelDirectory(modelId)
+    if (!dir.isDirectory) return false
+    val spec = ModelCatalog.findModel(modelId) ?: return false
+    val primary = spec.files.firstOrNull()?.relativePath ?: return false
+    return File(dir, primary).let { it.isFile && it.length() > 0L }
+  }
+
+  fun resolvePaths(modelId: String): ResolvedModelPaths? {
+    val spec = ModelCatalog.findModel(modelId) ?: return null
+    val dir = modelDirectory(modelId)
+    val modelFile = dir.listFiles()?.firstOrNull {
+      it.isFile && (it.name.endsWith(".onnx") && !it.name.contains("codec") || it.name.endsWith(".gguf"))
+    } ?: return null
+
+    val tokens = dir.listFiles()?.firstOrNull { it.name == "tokens.txt" }
+    val lexicon = dir.listFiles()?.firstOrNull { it.name.startsWith("lexicon") && it.name.endsWith(".txt") }
+    val voices = dir.listFiles()?.firstOrNull { it.name == "voices.bin" }
+    val espeak = File(dir, "espeak-ng-data").takeIf { it.isDirectory }
+    val codec = dir.listFiles()?.firstOrNull { it.name.contains("codec") && it.name.endsWith(".onnx") }
+
+    return ResolvedModelPaths(
+      modelDir = dir,
+      modelFile = modelFile,
+      tokensFile = tokens,
+      lexiconFile = lexicon,
+      voicesFile = voices,
+      espeakDataDir = espeak,
+      codecFile = codec,
+    )
+  }
+
+  fun enqueueDownload(modelId: String) {
+    val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+      .setInputData(workDataOf(ModelDownloadWorker.KEY_MODEL_ID to modelId))
+      .setConstraints(
+        Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+      )
+      .build()
+    workManager.enqueueUniqueWork(workName(modelId), ExistingWorkPolicy.KEEP, request)
+  }
+
+  fun cancelDownload(modelId: String) {
+    workManager.cancelUniqueWork(workName(modelId))
+  }
+
+  suspend fun deleteModel(modelId: String) = withContext(Dispatchers.IO) {
+    workManager.cancelUniqueWork(workName(modelId))
+    modelDirectory(modelId).deleteRecursively()
+  }
+
+  suspend fun importLocalModelFiles(modelId: String, uris: List<Uri>): Result<Int> = withContext(Dispatchers.IO) {
+    runCatching {
+      val dir = modelDirectory(modelId).apply { mkdirs() }
+      var imported = 0
+      for (uri in uris) {
+        val name = queryDisplayName(uri) ?: "imported_${System.currentTimeMillis()}"
+        val dest = File(dir, name)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+          dest.outputStream().use { output -> input.copyTo(output) }
+        } ?: error("Cannot read selected file: $name")
+        imported++
+      }
+      if (imported > 0) {
+        File(dir, ".installed.ok").writeText("imported=${System.currentTimeMillis()}\n")
+      }
+      imported
+    }
+  }
+
+  suspend fun importVoiceCloningSample(uri: Uri): Result<File> = withContext(Dispatchers.IO) {
+    runCatching {
+      val rawName = queryDisplayName(uri) ?: "voice_ref_${System.currentTimeMillis()}.wav"
+      val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+      val dest = File(voiceCloningRefDir(), safeName)
+      context.contentResolver.openInputStream(uri)?.use { input ->
+        dest.outputStream().use { output -> input.copyTo(output) }
+      } ?: error("Unable to open selected audio reference.")
+      dest
+    }
+  }
+
+  fun listVoiceCloningSamples(): List<File> {
+    return voiceCloningRefDir().listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+  }
+
+  private fun queryDisplayName(uri: Uri): String? {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+      if (cursor.moveToFirst()) {
+        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (idx >= 0) return cursor.getString(idx)
+      }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/')
+  }
+
+  private fun mapState(spec: TtsModelSpec, infos: List<WorkInfo>): ModelInstallState {
+    val installed = isModelInstalled(spec.id)
+    val diskBytes = if (installed) modelDirectory(spec.id).walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+    val active = infos.firstOrNull { !it.state.isFinished } ?: infos.firstOrNull()
+
+    if (installed && (active == null || active.state != WorkInfo.State.RUNNING)) {
+      return ModelInstallState(
+        spec = spec,
+        status = ModelInstallStatus.INSTALLED,
+        downloadedBytes = spec.downloadSizeBytes,
+        totalBytes = spec.downloadSizeBytes,
+        installedBytesOnDisk = diskBytes,
+      )
+    }
+
+    return when (active?.state) {
+      WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> ModelInstallState(spec, ModelInstallStatus.QUEUED)
+      WorkInfo.State.RUNNING -> {
+        val phase = active.progress.getString(ModelDownloadWorker.KEY_PHASE)
+        val status = if (phase == "verifying") ModelInstallStatus.VERIFYING else ModelInstallStatus.DOWNLOADING
+        val downloaded = active.progress.getLong(ModelDownloadWorker.KEY_DOWNLOADED, 0L)
+        val total = active.progress.getLong(ModelDownloadWorker.KEY_TOTAL, spec.downloadSizeBytes)
+        ModelInstallState(spec, status, downloaded, total)
+      }
+      WorkInfo.State.FAILED -> ModelInstallState(
+        spec = spec,
+        status = ModelInstallStatus.FAILED,
+        errorMessage = active.outputData.getString(ModelDownloadWorker.KEY_ERROR),
+      )
+      else -> ModelInstallState(spec, if (installed) ModelInstallStatus.INSTALLED else ModelInstallStatus.NOT_INSTALLED, installedBytesOnDisk = diskBytes)
+    }
+  }
+
+  private fun workName(modelId: String) = "nexo-model-dl-$modelId"
+}

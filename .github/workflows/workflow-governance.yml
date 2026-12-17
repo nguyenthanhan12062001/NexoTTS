@@ -1,0 +1,45 @@
+name: NexoTTS Workflow Governance
+
+on:
+  push:
+    paths:
+      - ".github/**"
+      - "version.json"
+      - "gradle/versioning.gradle.kts"
+  pull_request:
+    paths:
+      - ".github/**"
+      - "version.json"
+      - "gradle/versioning.gradle.kts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-governance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Full History
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+
+      - name: Validate Workflows & Manifest
+        env:
+          WORKFLOW_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/scripts/validate_workflows.py .
+
+      - name: Run 11-Scenario Lifecycle Regression Suite
+        run: python3 .github/scripts/test_lifecycle_system.py
