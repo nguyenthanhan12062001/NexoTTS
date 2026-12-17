@@ -1,5 +1,5 @@
 name: "Setup NexoTTS Android & NDK Toolchain"
-description: "Configures JDK 17, Gradle, Android SDK 36, NDK, CMake, and Vulkan glslc shader compiler."
+description: "Configures JDK 17, Gradle, Android SDK 36, NDK, CMake, and Vulkan glslc without legacy sdkmanager tools."
 
 inputs:
   java-version:
@@ -28,18 +28,64 @@ runs:
         distribution: "temurin"
         java-version: ${{ inputs.java-version }}
 
-    - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
+    - name: Locate or Bootstrap Android SDK & Licenses
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+
+        find_sdkmanager() {
+          local root="$1"
+          if [ -x "$root/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "$root/cmdline-tools/latest/bin/sdkmanager"
+            return 0
+          fi
+          local candidate
+          candidate="$(find "$root/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            echo "$candidate"
+            return 0
+          fi
+          if command -v sdkmanager >/dev/null 2>&1; then
+            command -v sdkmanager
+            return 0
+          fi
+          return 1
+        }
+
+        if ! SDKMANAGER="$(find_sdkmanager "$SDK_ROOT")"; then
+          echo "sdkmanager not found under $SDK_ROOT; downloading official Android cmdline-tools..."
+          SDK_ROOT="${HOME}/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          rm -f /tmp/cmdline-tools.zip
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+        fi
+
+        echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+        echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+        echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+        set +o pipefail
+        yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+        set -o pipefail
+
+        "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
     - name: Install Android NDK, CMake & glslc
       if: ${{ inputs.install-ndk == 'true' }}
       shell: bash
       run: |
         set -euo pipefail
-        yes | sdkmanager --licenses >/dev/null || true
-        sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
-          "ndk;${{ inputs.ndk-version }}" "cmake;${{ inputs.cmake-version }}"
-        NDK_GLSLC="${ANDROID_SDK_ROOT}/ndk/${{ inputs.ndk-version }}/shader-tools/linux-x86_64/glslc"
+        SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+        sdkmanager --sdk_root="$SDK_ROOT" \
+          "ndk;${{ inputs.ndk-version }}" \
+          "cmake;${{ inputs.cmake-version }}"
+
+        NDK_GLSLC="${SDK_ROOT}/ndk/${{ inputs.ndk-version }}/shader-tools/linux-x86_64/glslc"
         if [ -x "$NDK_GLSLC" ]; then
           echo "$(dirname "$NDK_GLSLC")" >> "$GITHUB_PATH"
           echo "Found NDK glslc at $NDK_GLSLC"
