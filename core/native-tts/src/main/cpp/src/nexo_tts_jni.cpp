@@ -115,6 +115,7 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     jboolean useGpu) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     setLastError("");
+    g_cancel_requested.store(false, std::memory_order_release);
 
     if (engineKind < 0 || engineKind > static_cast<jint>(nexo::tts::NativeEngineKind::VIENEU_TURBO)) {
         clearEngineLocked();
@@ -230,7 +231,6 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeSynthesizeChunk(
     req.noise_scale = noiseScale;
     req.speaker_id = speakerId;
     req.reference_audio_path = toStdString(env, referenceAudioPath);
-    g_cancel_requested.store(false, std::memory_order_release);
     req.external_cancelled = &g_cancel_requested;
 
     std::string err;

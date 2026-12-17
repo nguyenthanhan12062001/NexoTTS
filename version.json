@@ -9,11 +9,11 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 6,
+  "latestVersionCode": 2,
   "channels": {
     "stable": {
       "versionName": "1.1.1",
-      "versionCode": 5,
+      "versionCode": 1,
       "tag": "v1.1.1",
       "commitSha": "",
       "releasedAt": "",
@@ -26,7 +26,7 @@
     },
     "beta": {
       "versionName": "1.1.1-beta.1",
-      "versionCode": 6,
+      "versionCode": 2,
       "tag": "beta-v1.1.1-beta.1",
       "commitSha": "",
       "releasedAt": "",

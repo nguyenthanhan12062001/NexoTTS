@@ -225,6 +225,7 @@ class StudioViewModel(
       } catch (_: InterruptedException) {
         synthesisFlow.value = SynthesisState.Cancelled
       } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
         synthesisFlow.value = SynthesisState.Failed(t.message ?: "Synthesis failed.")
       }
     }

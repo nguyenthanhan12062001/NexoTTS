@@ -101,14 +101,14 @@ class ModelDownloadWorker(
       File(modelDir, ".installed.ok").writeText("installed=${System.currentTimeMillis()}\n")
       Result.success()
     } catch (e: Exception) {
+      if (e is kotlinx.coroutines.CancellationException) throw e
       Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Model download failed")))
     }
   }
 
   private fun ensureEspeakData(context: Context) {
     val espeakDir = File(context.filesDir, "espeak-ng-data")
-    val okFile = File(espeakDir, ".ok")
-    if (okFile.isFile) return
+    if (File(espeakDir, "phontab").isFile) return
     espeakDir.mkdirs()
 
     val zipUrl = "https://github.com/csukuangfj/espeak-ng-data/archive/refs/heads/master.zip"
@@ -119,19 +119,32 @@ class ModelDownloadWorker(
         .header("User-Agent", "NexoTTS-Android-App")
         .build()
       client.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) return
+        check(resp.isSuccessful) { "HTTP ${resp.code} downloading espeak-ng-data" }
         resp.body?.byteStream()?.use { input ->
           zipFile.outputStream().use { output -> input.copyTo(output) }
-        }
+        } ?: error("Empty body for espeak-ng-data")
       }
 
       ZipInputStream(zipFile.inputStream()).use { zis ->
         var entry = zis.nextEntry
         while (entry != null) {
           val name = entry.name
-          val subPath = name.substringAfter('/', "")
+          val parts = name.split('/')
+          val espeakIndex = parts.indexOf("espeak-ng-data")
+          val effectiveParts = if (espeakIndex >= 0 && espeakIndex < parts.size - 1) {
+            parts.subList(espeakIndex + 1, parts.size)
+          } else if (parts.size > 1) {
+            parts.subList(1, parts.size)
+          } else {
+            emptyList()
+          }
+          val subPath = effectiveParts.joinToString("/")
           if (subPath.isNotBlank()) {
-            val dest = File(espeakDir, subPath)
+            val dest = File(espeakDir, subPath).canonicalFile
+            val basePath = espeakDir.canonicalFile.absolutePath
+            if (!dest.absolutePath.startsWith(basePath)) {
+              throw SecurityException("Bad zip entry path: $subPath")
+            }
             if (entry.isDirectory) {
               dest.mkdirs()
             } else {
@@ -142,9 +155,8 @@ class ModelDownloadWorker(
           entry = zis.nextEntry
         }
       }
-      okFile.writeText("ok")
-    } catch (_: Exception) {
-      // Ignore if offline; fallback handled gracefully
+      check(File(espeakDir, "phontab").isFile) { "espeak-ng-data extraction incomplete: missing phontab" }
+      File(espeakDir, ".ok").writeText("ok=${System.currentTimeMillis()}\n")
     } finally {
       zipFile.delete()
     }

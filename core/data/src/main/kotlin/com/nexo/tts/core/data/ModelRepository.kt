@@ -52,8 +52,11 @@ class ModelRepository(private val context: Context) {
     val dir = modelDirectory(modelId)
     if (!dir.isDirectory) return false
     val spec = ModelCatalog.findModel(modelId) ?: return false
-    val primary = spec.files.firstOrNull()?.relativePath ?: return false
-    return File(dir, primary).let { it.isFile && it.length() > 0L }
+    val okFile = File(dir, ".installed.ok")
+    if (!okFile.isFile) return false
+    return spec.files.all { file ->
+      File(dir, file.relativePath).let { it.isFile && it.length() > 0L }
+    }
   }
 
   fun resolvePaths(modelId: String): ResolvedModelPaths? {
@@ -67,8 +70,15 @@ class ModelRepository(private val context: Context) {
       ?: dir.listFiles()?.firstOrNull { it.name.endsWith(".onnx.json") }
     val lexicon = dir.listFiles()?.firstOrNull { it.name.startsWith("lexicon") && it.name.endsWith(".txt") }
     val voices = dir.listFiles()?.firstOrNull { it.name == "voices.bin" }
-    val espeak = File(dir, "espeak-ng-data").takeIf { it.isDirectory }
-      ?: File(context.filesDir, "espeak-ng-data").takeIf { it.isDirectory }
+    val globalEspeak = File(context.filesDir, "espeak-ng-data")
+    val localEspeak = File(dir, "espeak-ng-data")
+    val espeak = when {
+      File(globalEspeak, "phontab").isFile -> globalEspeak
+      File(localEspeak, "phontab").isFile -> localEspeak
+      globalEspeak.isDirectory -> globalEspeak
+      localEspeak.isDirectory -> localEspeak
+      else -> globalEspeak
+    }
     val codec = dir.listFiles()?.firstOrNull { it.name.contains("codec") && it.name.endsWith(".onnx") }
 
     return ResolvedModelPaths(
