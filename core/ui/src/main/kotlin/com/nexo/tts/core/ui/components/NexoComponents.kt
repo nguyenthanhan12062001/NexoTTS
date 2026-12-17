@@ -167,20 +167,23 @@ fun MiniAudioPlayerBar(
   onSeekTo: (Long) -> Unit,
   onSaveToLibrary: (() -> Unit)? = null,
   onShare: (() -> Unit)? = null,
+  onOpenFullPlayer: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surface,
+    color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
-      modifier = Modifier.padding(12.dp).animateContentSize(),
+      modifier = Modifier.padding(14.dp).animateContentSize(),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .let { if (onOpenFullPlayer != null) it.clickable(onClick = onOpenFullPlayer) else it },
         verticalAlignment = Alignment.CenterVertically,
       ) {
         IconButton(

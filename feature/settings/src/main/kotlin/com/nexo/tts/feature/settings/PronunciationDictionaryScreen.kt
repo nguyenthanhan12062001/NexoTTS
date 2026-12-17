@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,13 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +47,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.ui.R
+import com.nexo.tts.core.ui.components.NexoEmptyState
+import com.nexo.tts.core.ui.components.NexoSearchField
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -98,17 +102,41 @@ fun PronunciationDictionaryScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     containerColor = MaterialTheme.colorScheme.background,
-    topBar = {
-      TopAppBar(
-        title = { Text(stringResource(R.string.title_pronunciation_dict)) },
-        navigationIcon = {
+  ) { innerPadding ->
+    BoxWithConstraints(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      val useTwoCols = maxWidth >= 720.dp
+
+      Column(
+        modifier = Modifier
+          .widthIn(max = 1040.dp)
+          .fillMaxSize()
+          .padding(horizontal = if (useTwoCols) 20.dp else 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           IconButton(onClick = onNavigateBack, modifier = Modifier.testTag("dict_back_button")) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
           }
-        },
-        actions = {
+          Text(
+            text = stringResource(R.string.title_pronunciation_dict),
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
           TextButton(
             onClick = {
               viewModel.addStarterPronunciationRules { added ->
@@ -124,104 +152,50 @@ fun PronunciationDictionaryScreen(
             Spacer(Modifier.width(4.dp))
             Text(stringResource(R.string.dict_load_presets))
           }
-        },
-      )
-    },
-    floatingActionButton = {
-      FloatingActionButton(
-        onClick = {
-          editingRule = null
-          showEditorDialog = true
-        },
-        modifier = Modifier.testTag("dict_add_fab"),
-      ) {
-        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.dict_add_rule))
-      }
-    },
-  ) { innerPadding ->
-    BoxWithConstraints(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding),
-      contentAlignment = Alignment.TopCenter,
-    ) {
-      val useTwoCols = maxWidth >= 720.dp
-
-      Column(
-        modifier = Modifier
-          .widthIn(max = 1040.dp)
-          .fillMaxSize()
-          .padding(horizontal = if (useTwoCols) 20.dp else 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(14.dp),
-          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(
-            text = stringResource(R.string.dict_banner_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(12.dp),
-          )
         }
 
-        if (rules.size >= 4) {
-          OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text(stringResource(R.string.dict_search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("dict_search_input"),
-          )
-        }
+        NexoSearchField(
+          value = searchQuery,
+          onValueChange = { searchQuery = it },
+          placeholder = stringResource(R.string.dict_search_hint),
+          testTag = "dict_search_input",
+        )
 
         if (filteredRules.isEmpty()) {
           Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.padding(24.dp),
-            ) {
-              Icon(
-                Icons.Filled.Spellcheck,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(44.dp),
-              )
-              Text(stringResource(R.string.dict_empty_title), style = MaterialTheme.typography.titleMedium)
-              Text(
-                stringResource(R.string.dict_empty_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                  onClick = {
-                    editingRule = null
-                    showEditorDialog = true
-                  },
-                  modifier = Modifier.heightIn(min = 48.dp).testTag("dict_empty_add_button"),
-                ) {
-                  Text(stringResource(R.string.dict_add_rule))
-                }
-                OutlinedButton(
-                  onClick = {
-                    viewModel.addStarterPronunciationRules { added ->
-                      scope.launch {
-                        val msg = if (added > 0) String.format(presetsAddedFmt, added) else presetsNoneMsg
-                        snackbarHostState.showSnackbar(msg)
+            NexoEmptyState(
+              icon = Icons.Filled.Spellcheck,
+              title = stringResource(R.string.dict_empty_title),
+              body = stringResource(R.string.dict_empty_body),
+              action = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Button(
+                    onClick = {
+                      editingRule = null
+                      showEditorDialog = true
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("dict_empty_add_button"),
+                  ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.dict_add_rule))
+                  }
+                  OutlinedButton(
+                    onClick = {
+                      viewModel.addStarterPronunciationRules { added ->
+                        scope.launch {
+                          val msg = if (added > 0) String.format(presetsAddedFmt, added) else presetsNoneMsg
+                          snackbarHostState.showSnackbar(msg)
+                        }
                       }
-                    }
-                  },
-                  modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                  Text(stringResource(R.string.dict_load_presets))
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                  ) {
+                    Text(stringResource(R.string.dict_load_presets))
+                  }
                 }
-              }
-            }
+              },
+            )
           }
         } else if (useTwoCols) {
           val rows = filteredRules.chunked(2)
@@ -270,6 +244,49 @@ fun PronunciationDictionaryScreen(
             }
           }
         }
+
+        if (filteredRules.isNotEmpty()) {
+          OutlinedButton(
+            onClick = {
+              editingRule = null
+              showEditorDialog = true
+            },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 52.dp)
+              .testTag("dict_add_fab"),
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.dict_add_rule), style = MaterialTheme.typography.titleSmall)
+          }
+        }
+
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Info,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp),
+            )
+            Text(
+              text = stringResource(R.string.dict_banner_desc),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
       }
     }
   }
@@ -296,7 +313,7 @@ private fun PronunciationRuleCard(
   modifier: Modifier = Modifier,
 ) {
   Surface(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     modifier = modifier
@@ -305,14 +322,21 @@ private fun PronunciationRuleCard(
       .testTag("dict_rule_card_${rule.id}"),
   ) {
     Row(
-      modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+      modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-          text = "${rule.source} → ${rule.replacement}",
+          text = rule.source,
           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-          maxLines = 2,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = rule.replacement,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -331,6 +355,13 @@ private fun PronunciationRuleCard(
         onCheckedChange = { onToggle() },
         modifier = Modifier.testTag("dict_rule_toggle_${rule.id}"),
       )
+      IconButton(onClick = onEdit) {
+        Icon(
+          imageVector = Icons.Filled.Edit,
+          contentDescription = stringResource(R.string.dict_edit_rule),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
       IconButton(
         onClick = onDelete,
         modifier = Modifier.testTag("dict_rule_delete_${rule.id}"),
@@ -349,7 +380,7 @@ private fun PronunciationRuleCard(
 private fun RuleBadge(text: String) {
   Surface(
     shape = RoundedCornerShape(6.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
   ) {
     Text(
       text = text,

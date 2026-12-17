@@ -302,6 +302,11 @@ class AudioStreamPlayer {
     _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
   }
 
+  fun dismiss() {
+    stop()
+    _state.value = PlaybackUiState()
+  }
+
   private fun startTicker() {
     tickerJob?.cancel()
     tickerJob = scope.launch {

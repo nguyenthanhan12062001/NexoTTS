@@ -2,8 +2,6 @@ package com.nexo.tts.feature.studio
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -15,36 +13,49 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Spellcheck
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +68,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,11 +78,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -82,7 +94,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.tts.core.model.EngineType
@@ -91,15 +108,16 @@ import com.nexo.tts.core.model.TtsSynthesisParams
 import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.AcousticWaveCanvas
 import com.nexo.tts.core.ui.components.MiniAudioPlayerBar
+import com.nexo.tts.core.ui.components.NexoBrandWaveformMark
+import com.nexo.tts.core.ui.components.NexoVoiceAvatar
+import com.nexo.tts.core.ui.components.NexoWordmark
 import com.nexo.tts.core.ui.components.OfflineOnlineSegmentedSwitch
 import com.nexo.tts.core.ui.components.VoiceParameterSliderRow
+import com.nexo.tts.core.ui.theme.LocalNexoColors
 import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +130,9 @@ fun StudioScreen(
   onOpenModels: () -> Unit,
   onOpenOnlineConfig: () -> Unit,
   onOpenPronunciationDict: () -> Unit,
+  onOpenDocumentReader: () -> Unit = {},
+  onOpenVoiceCloning: () -> Unit = {},
+  onOpenNowPlaying: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -119,34 +140,16 @@ fun StudioScreen(
   val focusManager = LocalFocusManager.current
   val context = LocalContext.current
   val haptic = LocalHapticFeedback.current
-  val scope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
 
   var controlsExpanded by rememberSaveable { mutableStateOf(false) }
+  var editorExpandedFullscreen by rememberSaveable { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
   var showReplaceConfirm by remember { mutableStateOf(false) }
-  var pendingCloneUri by remember { mutableStateOf<Uri?>(null) }
-  var pendingCloneInitialName by remember { mutableStateOf("") }
 
-  val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+  val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
       viewModel.importDocumentFromUri(uri)
-    }
-  }
-
-  val cloneAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-    if (uri != null) {
-      scope.launch {
-        val displayName = withContext(Dispatchers.IO) {
-          runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-              if (c.moveToFirst()) c.getString(0) else null
-            }
-          }.getOrNull()
-        }
-        pendingCloneInitialName = displayName?.substringBeforeLast('.')?.take(28).orEmpty()
-        pendingCloneUri = uri
-      }
     }
   }
 
@@ -182,53 +185,34 @@ fun StudioScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     containerColor = MaterialTheme.colorScheme.background,
   ) { innerPadding ->
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding),
+        .statusBarsPadding()
+        .padding(innerPadding)
+        .imePadding(),
     ) {
       val isTwoPane = maxWidth >= 720.dp
-      val isCompactHeight = maxHeight < 440.dp
+      val isCompactHeight = maxHeight < 480.dp
+      val preferredPhoneEditorHeight = (maxHeight * 0.42f).coerceIn(170.dp, 340.dp)
 
       if (isTwoPane) {
-        // Adaptive 2-pane landscape / tablet Studio Console
         Column(
           modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 12.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = stringResource(R.string.title_studio),
-              style = MaterialTheme.typography.headlineSmall,
-            )
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              OfflineOnlineSegmentedSwitch(
-                isOnline = state.isOnlineMode,
-                onSelectOnline = viewModel::onSelectOnlineMode,
-                modifier = Modifier.widthIn(max = 300.dp),
-              )
-              IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("studio_settings_button"),
-              ) {
-                BadgedBox(badge = { if (hasUpdateBadge) Badge() }) {
-                  Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.cd_settings))
-                }
-              }
-            }
-          }
+          StudioHeaderBar(
+            isOnline = state.isOnlineMode,
+            hasUpdateBadge = hasUpdateBadge,
+            onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
+            onOpenSettings = onOpenSettings,
+          )
 
           Row(
             modifier = Modifier
@@ -236,7 +220,6 @@ fun StudioScreen(
               .fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
           ) {
-            // Left Console Pane: Document Reader + Flexible Editor + Primary Synthesis Action
             val leftModifier = Modifier
               .weight(0.58f)
               .fillMaxHeight()
@@ -246,14 +229,21 @@ fun StudioScreen(
               modifier = leftModifier,
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              StudioDocumentBanner(state = state, viewModel = viewModel)
+              StudioDocumentBanner(
+                state = state,
+                viewModel = viewModel,
+                onOpenDocumentReader = onOpenDocumentReader,
+              )
               StudioEditorCard(
                 state = state,
                 viewModel = viewModel,
                 clipboard = clipboard,
                 onOpenDocPicker = openDocPicker,
+                onOpenDocumentReader = onOpenDocumentReader,
                 onClearClick = onClearClick,
+                onExpandFullscreen = { editorExpandedFullscreen = true },
                 expandToFill = !isCompactHeight,
+                preferredHeight = preferredPhoneEditorHeight,
                 modifier = if (isCompactHeight) {
                   Modifier.fillMaxWidth()
                 } else {
@@ -270,7 +260,6 @@ fun StudioScreen(
               )
             }
 
-            // Right Console Pane: Voice Selector + Acoustic Monitor/Player + Tuning Controls
             Column(
               modifier = Modifier
                 .weight(0.42f)
@@ -278,14 +267,15 @@ fun StudioScreen(
                 .verticalScroll(rememberScrollState()),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              StudioVoiceSelectorRow(state = state, onOpenVoicePicker = onOpenVoicePicker)
-              StudioAcousticConsolePanel(
+              OfflineOnlineSegmentedSwitch(
+                isOnline = state.isOnlineMode,
+                onSelectOnline = viewModel::onSelectOnlineMode,
+              )
+              StudioVoiceSummaryRow(
                 state = state,
-                viewModel = viewModel,
-                context = context,
-                alwaysShowMonitor = true,
-                onOpenModels = onOpenModels,
-                onOpenOnlineConfig = onOpenOnlineConfig,
+                onOpenVoicePicker = onOpenVoicePicker,
+                onToggleFavorite = { viewModel.onToggleFavorite(state.selectedVoice.id) },
+                onPreviewVoice = { previewText -> viewModel.generateSpeech(previewText) },
               )
               StudioVoiceControlsCard(
                 state = state,
@@ -293,13 +283,21 @@ fun StudioScreen(
                 controlsExpanded = controlsExpanded,
                 onToggleExpanded = { controlsExpanded = !controlsExpanded },
                 onOpenPronunciationDict = onOpenPronunciationDict,
-                onPickCloneAudio = { cloneAudioPicker.launch(arrayOf("audio/*")) },
+                onOpenVoiceCloning = onOpenVoiceCloning,
+              )
+              StudioAcousticConsolePanel(
+                state = state,
+                viewModel = viewModel,
+                context = context,
+                alwaysShowMonitor = true,
+                onOpenModels = onOpenModels,
+                onOpenOnlineConfig = onOpenOnlineConfig,
+                onOpenNowPlaying = onOpenNowPlaying,
               )
             }
           }
         }
       } else {
-        // Portrait / Narrow Handheld Single-Column Layout
         Box(
           modifier = Modifier.fillMaxSize(),
           contentAlignment = Alignment.TopCenter,
@@ -308,46 +306,41 @@ fun StudioScreen(
             modifier = Modifier
               .widthIn(max = 680.dp)
               .fillMaxSize()
-              .padding(horizontal = 16.dp, vertical = 12.dp)
+              .padding(horizontal = 16.dp, vertical = 10.dp)
               .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = stringResource(R.string.title_studio),
-                style = MaterialTheme.typography.headlineSmall,
-              )
-              IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("studio_settings_button"),
-              ) {
-                BadgedBox(badge = { if (hasUpdateBadge) Badge() }) {
-                  Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.cd_settings))
-                }
-              }
-            }
-
-            OfflineOnlineSegmentedSwitch(
+            StudioHeaderBar(
               isOnline = state.isOnlineMode,
-              onSelectOnline = viewModel::onSelectOnlineMode,
+              hasUpdateBadge = hasUpdateBadge,
+              onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
+              onOpenSettings = onOpenSettings,
             )
-
-            StudioDocumentBanner(state = state, viewModel = viewModel)
 
             StudioEditorCard(
               state = state,
               viewModel = viewModel,
               clipboard = clipboard,
               onOpenDocPicker = openDocPicker,
+              onOpenDocumentReader = onOpenDocumentReader,
               onClearClick = onClearClick,
+              onExpandFullscreen = { editorExpandedFullscreen = true },
               expandToFill = false,
+              preferredHeight = preferredPhoneEditorHeight,
             )
 
-            StudioVoiceSelectorRow(state = state, onOpenVoicePicker = onOpenVoicePicker)
+            StudioDocumentBanner(
+              state = state,
+              viewModel = viewModel,
+              onOpenDocumentReader = onOpenDocumentReader,
+            )
+
+            StudioVoiceSummaryRow(
+              state = state,
+              onOpenVoicePicker = onOpenVoicePicker,
+              onToggleFavorite = { viewModel.onToggleFavorite(state.selectedVoice.id) },
+              onPreviewVoice = { previewText -> viewModel.generateSpeech(previewText) },
+            )
 
             StudioVoiceControlsCard(
               state = state,
@@ -355,16 +348,7 @@ fun StudioScreen(
               controlsExpanded = controlsExpanded,
               onToggleExpanded = { controlsExpanded = !controlsExpanded },
               onOpenPronunciationDict = onOpenPronunciationDict,
-              onPickCloneAudio = { cloneAudioPicker.launch(arrayOf("audio/*")) },
-            )
-
-            StudioAcousticConsolePanel(
-              state = state,
-              viewModel = viewModel,
-              context = context,
-              alwaysShowMonitor = false,
-              onOpenModels = onOpenModels,
-              onOpenOnlineConfig = onOpenOnlineConfig,
+              onOpenVoiceCloning = onOpenVoiceCloning,
             )
 
             StudioSynthesisActionSection(
@@ -375,10 +359,37 @@ fun StudioScreen(
               haptic = haptic,
               onRequestReplaceConfirm = { showReplaceConfirm = true },
             )
+
+            StudioAcousticConsolePanel(
+              state = state,
+              viewModel = viewModel,
+              context = context,
+              alwaysShowMonitor = false,
+              onOpenModels = onOpenModels,
+              onOpenOnlineConfig = onOpenOnlineConfig,
+              onOpenNowPlaying = onOpenNowPlaying,
+            )
+
+            Spacer(Modifier.height(4.dp))
           }
         }
       }
     }
+  }
+
+  if (editorExpandedFullscreen) {
+    FullscreenTextEditorDialog(
+      text = state.text,
+      onTextChanged = viewModel::onTextChanged,
+      statsText = "${state.tokenEstimate.characters} · ~${state.tokenEstimate.estimatedTokens} ${state.tokenEstimate.billingUnitLabel} · ${state.tokenEstimate.chunkCount}",
+      onPaste = {
+        val clip = clipboard.getText()?.text
+        if (!clip.isNullOrBlank()) {
+          viewModel.onTextChanged(if (state.text.isBlank()) clip else "${state.text}\n$clip")
+        }
+      },
+      onDismiss = { editorExpandedFullscreen = false },
+    )
   }
 
   if (showClearConfirm) {
@@ -414,26 +425,86 @@ fun StudioScreen(
       },
     )
   }
+}
 
-  val enrollSuccessTemplate = stringResource(R.string.clone_enrolled_notice)
-  val enrollMissingModelMessage = stringResource(R.string.clone_missing_model_notice)
-  val cloneUri = pendingCloneUri
-  if (cloneUri != null) {
-    EnrollClonedVoiceDialog(
-      initialName = pendingCloneInitialName,
-      onDismiss = { pendingCloneUri = null },
-      onConfirm = { name, gender, denoise ->
-        pendingCloneUri = null
-        viewModel.enrollClonedVoice(
-          voiceName = name,
-          gender = gender,
-          audioUri = cloneUri,
-          denoise = denoise,
-          successTemplate = enrollSuccessTemplate,
-          missingModelMessage = enrollMissingModelMessage,
-        )
-      },
-    )
+@Composable
+private fun StudioHeaderBar(
+  isOnline: Boolean,
+  hasUpdateBadge: Boolean,
+  onToggleOnlineMode: () -> Unit,
+  onOpenSettings: () -> Unit,
+) {
+  val nexoColors = LocalNexoColors.current
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      NexoBrandWaveformMark(size = 26.dp)
+      NexoWordmark()
+    }
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Surface(
+        modifier = Modifier
+          .heightIn(min = 40.dp)
+          .clip(RoundedCornerShape(20.dp))
+          .clickable(onClick = onToggleOnlineMode)
+          .testTag("studio_mode_pill"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+          1.dp,
+          if (isOnline) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else nexoColors.success.copy(alpha = 0.4f),
+        ),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (isOnline) {
+            Icon(
+              imageVector = Icons.Filled.Cloud,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(15.dp),
+            )
+          } else {
+            Surface(
+              shape = CircleShape,
+              color = nexoColors.success,
+              modifier = Modifier.size(8.dp),
+            ) {}
+          }
+          Text(
+            text = stringResource(if (isOnline) R.string.mode_online else R.string.mode_offline),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isOnline) MaterialTheme.colorScheme.primary else nexoColors.success,
+          )
+        }
+      }
+      IconButton(
+        onClick = onOpenSettings,
+        modifier = Modifier.testTag("studio_settings_button"),
+      ) {
+        BadgedBox(badge = { if (hasUpdateBadge) Badge() }) {
+          Icon(
+            imageVector = Icons.Filled.Settings,
+            contentDescription = stringResource(R.string.cd_settings),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
   }
 }
 
@@ -441,11 +512,13 @@ fun StudioScreen(
 private fun StudioDocumentBanner(
   state: StudioUiState,
   viewModel: StudioViewModel,
+  onOpenDocumentReader: () -> Unit,
 ) {
   if (state.isExtractingDocument) {
     Surface(
       shape = RoundedCornerShape(14.dp),
-      color = MaterialTheme.colorScheme.primaryContainer,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -456,18 +529,64 @@ private fun StudioDocumentBanner(
   }
 
   val docFinishedMsg = stringResource(R.string.reader_finished_notice)
-  val sleepExpiredMsg = stringResource(R.string.reader_sleep_expired)
-  state.documentSession?.let { docSession ->
-    DocumentReaderCard(
-      session = docSession,
-      isReading = state.isReadingDocument,
-      sleepTimer = state.sleepTimer,
-      onTogglePlayPause = { viewModel.toggleDocumentReading(docFinishedMsg) },
-      onPrevChunk = { viewModel.stepDocumentChunk(-1, docFinishedMsg) },
-      onNextChunk = { viewModel.stepDocumentChunk(1, docFinishedMsg) },
-      onSelectSleepMinutes = { mins -> viewModel.setSleepTimerMinutes(mins, sleepExpiredMsg) },
-      onCloseDocument = viewModel::closeDocumentSession,
-    )
+  state.documentSession?.let { session ->
+    val idx = session.clampedChunkIndex
+    val total = session.totalChunks.coerceAtLeast(1)
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onOpenDocumentReader)
+        .testTag("studio_document_banner"),
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.MenuBook,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "${session.sourceType.label} · ${session.title}",
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = stringResource(
+              R.string.reader_progress_format,
+              idx + 1,
+              total,
+              (session.progressFraction * 100f).roundToInt(),
+            ),
+            style = NexoMonoTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(
+          onClick = { viewModel.toggleDocumentReading(docFinishedMsg) },
+          modifier = Modifier.testTag("studio_banner_reader_play"),
+        ) {
+          Icon(
+            imageVector = if (state.isReadingDocument) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = stringResource(if (state.isReadingDocument) R.string.action_pause else R.string.action_play),
+            tint = MaterialTheme.colorScheme.primary,
+          )
+        }
+        Icon(
+          imageVector = Icons.Filled.ChevronRight,
+          contentDescription = stringResource(R.string.reader_open_full),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
   }
 }
 
@@ -477,49 +596,73 @@ private fun StudioEditorCard(
   viewModel: StudioViewModel,
   clipboard: ClipboardManager,
   onOpenDocPicker: () -> Unit,
+  onOpenDocumentReader: () -> Unit,
   onClearClick: () -> Unit,
+  onExpandFullscreen: () -> Unit,
   expandToFill: Boolean,
+  preferredHeight: Dp,
   modifier: Modifier = Modifier,
 ) {
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(modifier = if (expandToFill) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
-      OutlinedTextField(
-        value = state.text,
-        onValueChange = viewModel::onTextChanged,
-        placeholder = {
-          Text(
-            text = stringResource(R.string.studio_input_hint),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = Color.Transparent,
-          unfocusedBorderColor = Color.Transparent,
-        ),
+      Box(
         modifier = if (expandToFill) {
-          Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .heightIn(min = 120.dp)
-            .testTag("studio_text_input")
+          Modifier.weight(1f).fillMaxWidth()
         } else {
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 180.dp, max = 280.dp)
-            .testTag("studio_text_input")
+          Modifier.fillMaxWidth().heightIn(min = preferredHeight, max = (preferredHeight + 80.dp))
         },
-      )
+      ) {
+        OutlinedTextField(
+          value = state.text,
+          onValueChange = viewModel::onTextChanged,
+          textStyle = MaterialTheme.typography.bodyLarge,
+          placeholder = {
+            Text(
+              text = stringResource(R.string.studio_input_hint),
+              style = MaterialTheme.typography.bodyLarge,
+              color = LocalNexoColors.current.mutedText,
+            )
+          },
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+          ),
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(end = 40.dp)
+            .testTag("studio_text_input"),
+        )
+        IconButton(
+          onClick = onExpandFullscreen,
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(4.dp)
+            .testTag("studio_expand_editor_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.OpenInFull,
+            contentDescription = stringResource(R.string.studio_expand_editor),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 14.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.End,
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           text = stringResource(
@@ -530,22 +673,34 @@ private fun StudioEditorCard(
             state.tokenEstimate.chunkCount,
           ),
           style = NexoMonoTextStyle,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.testTag("studio_token_estimate"),
+          color = LocalNexoColors.current.mutedText,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .testTag("studio_token_estimate"),
         )
-      }
-
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row {
-          IconButton(
+        Spacer(Modifier.width(8.dp))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (state.text.isNotBlank()) {
+            IconButton(
+              onClick = onClearClick,
+              modifier = Modifier.testTag("studio_clear_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = stringResource(R.string.cd_clear_text),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          val readerDefaultTitle = stringResource(R.string.title_document_reader)
+          EditorActionPill(
+            icon = Icons.Outlined.ContentPaste,
+            label = stringResource(R.string.studio_paste_label),
             onClick = {
               val clip = clipboard.getText()?.text
               if (!clip.isNullOrBlank()) {
@@ -555,29 +710,28 @@ private fun StudioEditorCard(
               }
             },
             modifier = Modifier.testTag("studio_paste_button"),
-          ) {
-            Icon(Icons.Outlined.ContentPaste, contentDescription = stringResource(R.string.cd_paste))
-          }
-          IconButton(
+          )
+          EditorActionPill(
+            icon = Icons.Outlined.FolderOpen,
+            label = stringResource(R.string.studio_import_document),
             onClick = onOpenDocPicker,
             modifier = Modifier.testTag("studio_open_txt_button"),
-          ) {
-            Icon(Icons.Outlined.FolderOpen, contentDescription = stringResource(R.string.reader_import_doc))
-          }
-          val readerDefaultTitle = stringResource(R.string.reader_card_title)
+          )
           IconButton(
-            onClick = { viewModel.loadCurrentTextAsDocument(readerDefaultTitle) },
-            enabled = state.text.isNotBlank(),
+            onClick = {
+              if (state.documentSession == null && state.text.isNotBlank()) {
+                viewModel.loadCurrentTextAsDocument(readerDefaultTitle)
+              }
+              onOpenDocumentReader()
+            },
             modifier = Modifier.testTag("studio_load_reader_button"),
           ) {
-            Icon(Icons.Outlined.MenuBook, contentDescription = stringResource(R.string.reader_load_from_editor))
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.MenuBook,
+              contentDescription = stringResource(R.string.studio_open_reader),
+              tint = if (state.documentSession != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
-        }
-        IconButton(
-          onClick = onClearClick,
-          modifier = Modifier.testTag("studio_clear_button"),
-        ) {
-          Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.cd_clear_text))
         }
       }
     }
@@ -585,54 +739,136 @@ private fun StudioEditorCard(
 }
 
 @Composable
-private fun StudioVoiceSelectorRow(
-  state: StudioUiState,
-  onOpenVoicePicker: () -> Unit,
+private fun EditorActionPill(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   Surface(
-    modifier = Modifier
-      .fillMaxWidth()
-      .heightIn(min = 56.dp)
-      .clickable(onClick = onOpenVoicePicker)
-      .testTag("studio_voice_row"),
-    shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surface,
+    modifier = modifier
+      .heightIn(min = 40.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .clickable(onClick = onClick),
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(16.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+private fun StudioVoiceSummaryRow(
+  state: StudioUiState,
+  onOpenVoicePicker: () -> Unit,
+  onToggleFavorite: () -> Unit,
+  onPreviewVoice: (String) -> Unit,
+) {
+  val previewVi = stringResource(R.string.studio_preview_sample_vi)
+  val previewEn = stringResource(R.string.studio_preview_sample_en)
+  val voice = state.selectedVoice
+
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 68.dp)
+      .clip(RoundedCornerShape(16.dp))
+      .clickable(onClick = onOpenVoicePicker)
+      .testTag("studio_voice_row"),
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Row(
+      modifier = Modifier.padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(36.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            Icons.Filled.GraphicEq,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-          )
-        }
-      }
+      NexoVoiceAvatar(
+        name = voice.name,
+        isOnline = voice.isOnline,
+        isCloned = voice.isCloned,
+        size = 44.dp,
+      )
       Spacer(Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f)) {
-        Text(state.selectedVoice.name, style = MaterialTheme.typography.titleSmall)
-        val modeLabel = stringResource(if (state.selectedVoice.isOnline) R.string.mode_online else R.string.mode_offline)
-        val speakerSuffix = if (!state.selectedVoice.isOnline && state.maxSpeakerId > 0) {
-          " · ID #${state.params.speakerId.coerceIn(0, state.maxSpeakerId)}"
+        Text(
+          text = voice.name,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        val speakerSuffix = if (!voice.isOnline && state.maxSpeakerId > 0) {
+          " · #${state.params.speakerId.coerceIn(0, state.maxSpeakerId)}"
         } else {
           ""
         }
-        Text(
-          text = "${state.selectedVoice.languageLabel} · $modeLabel$speakerSuffix",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = "${voice.languageLabel} · ${voice.styleTag}$speakerSuffix",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+      }
+      IconButton(
+        onClick = onToggleFavorite,
+        modifier = Modifier.testTag("studio_voice_favorite_button"),
+      ) {
+        Icon(
+          imageVector = if (voice.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+          contentDescription = stringResource(R.string.cd_favorite),
+          tint = if (voice.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .size(40.dp)
+          .clip(CircleShape)
+          .clickable {
+            val sample = if (voice.languageCode == "vi") previewVi else previewEn
+            onPreviewVoice(sample)
+          }
+          .testTag("studio_voice_preview_button"),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = stringResource(R.string.studio_preview_voice),
+            modifier = Modifier.size(22.dp),
+          )
+        }
+      }
     }
   }
 }
@@ -644,10 +880,10 @@ private fun StudioVoiceControlsCard(
   controlsExpanded: Boolean,
   onToggleExpanded: () -> Unit,
   onOpenPronunciationDict: () -> Unit,
-  onPickCloneAudio: () -> Unit,
+  onOpenVoiceCloning: () -> Unit,
 ) {
   Surface(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
@@ -655,18 +891,34 @@ private fun StudioVoiceControlsCard(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 48.dp)
+          .heightIn(min = 52.dp)
           .clickable(onClick = onToggleExpanded)
-          .padding(horizontal = 14.dp, vertical = 12.dp)
+          .padding(horizontal = 14.dp, vertical = 10.dp)
           .testTag("studio_controls_toggle"),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(20.dp))
+        Icon(
+          imageVector = Icons.Filled.Speed,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp),
+        )
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.studio_voice_controls), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(
+          text = stringResource(R.string.studio_voice_controls),
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier.weight(1f),
+        )
+        Text(
+          text = String.format(Locale.US, "%.1fx", state.params.speed),
+          style = NexoMonoTextStyle,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(6.dp))
         Icon(
           imageVector = if (controlsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
           contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
 
@@ -738,7 +990,7 @@ private fun StudioVoiceControlsCard(
                 selectedVoiceId = state.selectedVoice.id,
                 isEnrollingVoice = state.isEnrollingVoice,
                 onUpdateParams = viewModel::onUpdateParams,
-                onPickAudioForCloning = onPickCloneAudio,
+                onPickAudioForCloning = onOpenVoiceCloning,
                 onSelectClonedVoice = viewModel::onSelectVoice,
                 onDeleteClonedVoice = viewModel::deleteClonedVoice,
               )
@@ -748,12 +1000,40 @@ private fun StudioVoiceControlsCard(
                 clonedVoices = state.clonedVoices,
                 selectedVoiceId = state.selectedVoice.id,
                 isEnrollingVoice = state.isEnrollingVoice,
-                onPickAudioForCloning = onPickCloneAudio,
+                onPickAudioForCloning = onOpenVoiceCloning,
                 onSelectClonedVoice = viewModel::onSelectVoice,
                 onDeleteClonedVoice = viewModel::deleteClonedVoice,
               )
             }
-            else -> Unit
+            else -> {
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .clickable(onClick = onOpenVoiceCloning)
+                  .padding(vertical = 4.dp)
+                  .testTag("studio_open_cloning_row"),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.RecordVoiceOver,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(stringResource(R.string.title_voice_cloning), style = MaterialTheme.typography.titleSmall)
+                  Text(
+                    text = stringResource(R.string.control_voice_cloning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+            }
           }
 
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -826,6 +1106,7 @@ private fun StudioAcousticConsolePanel(
   alwaysShowMonitor: Boolean,
   onOpenModels: () -> Unit,
   onOpenOnlineConfig: () -> Unit,
+  onOpenNowPlaying: () -> Unit,
 ) {
   val isBusy = state.synthesisState is SynthesisState.Preparing ||
     state.synthesisState is SynthesisState.Processing ||
@@ -835,11 +1116,15 @@ private fun StudioAcousticConsolePanel(
     is SynthesisState.Failed -> {
       Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text(s.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Text(s.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+          }
           when (s.recoverableAction) {
             "open_models" -> TextButton(onClick = onOpenModels) {
               Text(stringResource(R.string.action_open_models))
@@ -874,11 +1159,12 @@ private fun StudioAcousticConsolePanel(
               }
             }
           },
+          onOpenFullPlayer = onOpenNowPlaying,
         )
         Text(
           text = stringResource(R.string.studio_result_meta, s.backendUsed, s.tokensProcessed, "${s.elapsedMs} ms"),
           style = NexoMonoTextStyle,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = LocalNexoColors.current.mutedText,
         )
       }
     }
@@ -942,6 +1228,7 @@ private fun StudioSynthesisActionSection(
     Surface(
       shape = RoundedCornerShape(16.dp),
       color = MaterialTheme.colorScheme.primaryContainer,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -955,7 +1242,11 @@ private fun StudioSynthesisActionSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            CircularProgressIndicator(
+              modifier = Modifier.size(18.dp),
+              strokeWidth = 2.dp,
+              color = MaterialTheme.colorScheme.primary,
+            )
             val msg = when (val st = state.synthesisState) {
               is SynthesisState.Processing -> stringResource(
                 R.string.studio_generating_progress,
@@ -966,7 +1257,11 @@ private fun StudioSynthesisActionSection(
               SynthesisState.Finalizing -> stringResource(R.string.studio_finalizing)
               else -> stringResource(R.string.studio_preparing)
             }
-            Text(msg, style = MaterialTheme.typography.labelLarge)
+            Text(
+              text = msg,
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
           }
           IconButton(
             onClick = viewModel::cancelSynthesis,
@@ -977,9 +1272,16 @@ private fun StudioSynthesisActionSection(
         }
         val progress = (state.synthesisState as? SynthesisState.Processing)?.progress
         if (progress != null) {
-          LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+          LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+          )
         } else {
-          LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+          LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+          )
         }
       }
     }
@@ -996,14 +1298,113 @@ private fun StudioSynthesisActionSection(
       },
       enabled = state.text.isNotBlank(),
       shape = RoundedCornerShape(16.dp),
+      colors = ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+      ),
       modifier = Modifier
         .fillMaxWidth()
-        .height(52.dp)
+        .height(54.dp)
         .testTag("studio_generate_button"),
     ) {
-      Icon(Icons.Filled.PlayArrow, contentDescription = null)
+      Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
       Spacer(Modifier.width(8.dp))
-      Text(stringResource(R.string.studio_generate), style = MaterialTheme.typography.labelLarge)
+      Text(
+        text = stringResource(R.string.studio_generate),
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+      )
+    }
+  }
+}
+
+@Composable
+private fun FullscreenTextEditorDialog(
+  text: String,
+  onTextChanged: (String) -> Unit,
+  statsText: String,
+  onPaste: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    Surface(
+      modifier = Modifier.fillMaxSize(),
+      color = MaterialTheme.colorScheme.background,
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .statusBarsPadding()
+          .imePadding()
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = stringResource(R.string.title_studio),
+            style = MaterialTheme.typography.titleLarge,
+          )
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            EditorActionPill(
+              icon = Icons.Outlined.ContentPaste,
+              label = stringResource(R.string.studio_paste_label),
+              onClick = onPaste,
+            )
+            IconButton(
+              onClick = onDismiss,
+              modifier = Modifier.testTag("studio_collapse_editor_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.CloseFullscreen,
+                contentDescription = stringResource(R.string.studio_collapse_editor),
+              )
+            }
+          }
+        }
+        Surface(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          OutlinedTextField(
+            value = text,
+            onValueChange = onTextChanged,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            placeholder = {
+              Text(
+                text = stringResource(R.string.studio_input_hint),
+                color = LocalNexoColors.current.mutedText,
+              )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = Color.Transparent,
+              unfocusedBorderColor = Color.Transparent,
+            ),
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = statsText,
+            style = NexoMonoTextStyle,
+            color = LocalNexoColors.current.mutedText,
+          )
+          Button(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.action_ok))
+          }
+        }
+      }
     }
   }
 }

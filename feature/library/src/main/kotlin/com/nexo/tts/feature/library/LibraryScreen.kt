@@ -3,16 +3,19 @@ package com.nexo.tts.feature.library
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,11 +23,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,7 +49,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +64,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,9 +74,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -82,8 +89,12 @@ import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.AcousticWaveCanvas
 import com.nexo.tts.core.ui.components.EqualizerPulseIcon
 import com.nexo.tts.core.ui.components.MiniAudioPlayerBar
+import com.nexo.tts.core.ui.components.NexoEmptyState
+import com.nexo.tts.core.ui.components.NexoFilterPill
+import com.nexo.tts.core.ui.components.NexoSearchField
 import com.nexo.tts.core.ui.components.formatDurationMs
 import com.nexo.tts.core.ui.components.formatFileSize
+import com.nexo.tts.core.ui.theme.LocalNexoColors
 import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
 import java.io.File
 import java.text.SimpleDateFormat
@@ -96,6 +107,7 @@ import kotlinx.coroutines.launch
 fun LibraryScreen(
   viewModel: LibraryViewModel,
   onGoToStudio: () -> Unit,
+  onOpenFullPlayer: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -163,12 +175,14 @@ fun LibraryScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     containerColor = MaterialTheme.colorScheme.background,
   ) { innerPadding ->
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
+        .statusBarsPadding()
         .padding(innerPadding),
     ) {
       val isTwoPane = maxWidth >= 720.dp
@@ -184,17 +198,17 @@ fun LibraryScreen(
         modifier = Modifier
           .fillMaxSize()
           .padding(horizontal = horizontalPad, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        // Top bar or multi-select bar
         if (state.selectedIds.isNotEmpty()) {
           Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               IconButton(onClick = viewModel::clearSelection) {
@@ -203,6 +217,7 @@ fun LibraryScreen(
               Text(
                 text = stringResource(R.string.library_selected_count, state.selectedIds.size),
                 style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f),
               )
               IconButton(onClick = { deleteConfirmIds = state.selectedIds }) {
@@ -216,14 +231,40 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(stringResource(R.string.title_library), style = MaterialTheme.typography.headlineSmall)
-            Row {
-              IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("library_search_button")) {
-                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.library_search_hint))
+            Column {
+              Text(
+                text = stringResource(R.string.title_library),
+                style = MaterialTheme.typography.headlineSmall,
+              )
+              Text(
+                text = stringResource(R.string.library_count_format, state.items.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalNexoColors.current.mutedText,
+              )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              IconButton(
+                onClick = {
+                  showSearch = !showSearch
+                  if (!showSearch && state.searchQuery.isNotEmpty()) {
+                    viewModel.onSearchChanged("")
+                  }
+                },
+                modifier = Modifier.testTag("library_search_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Search,
+                  contentDescription = stringResource(R.string.library_search_hint),
+                  tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
               Box {
                 IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("library_sort_button")) {
-                  Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                    contentDescription = stringResource(R.string.library_sort_newest),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
                 }
                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                   DropdownMenuItem(
@@ -244,31 +285,36 @@ fun LibraryScreen(
           }
         }
 
-        if (showSearch) {
-          OutlinedTextField(
+        AnimatedVisibility(visible = showSearch) {
+          NexoSearchField(
             value = state.searchQuery,
             onValueChange = viewModel::onSearchChanged,
-            placeholder = { Text(stringResource(R.string.library_search_hint)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("library_search_input"),
+            placeholder = stringResource(R.string.library_search_hint),
+            testTag = "library_search_input",
           )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilterChip(
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          NexoFilterPill(
             selected = state.filter == LibraryFilter.ALL,
+            label = stringResource(R.string.picker_filter_all),
             onClick = { viewModel.onFilterChanged(LibraryFilter.ALL) },
-            label = { Text(stringResource(R.string.picker_filter_all)) },
           )
-          FilterChip(
+          NexoFilterPill(
             selected = state.filter == LibraryFilter.OFFLINE,
+            label = stringResource(R.string.mode_offline),
             onClick = { viewModel.onFilterChanged(LibraryFilter.OFFLINE) },
-            label = { Text(stringResource(R.string.mode_offline)) },
           )
-          FilterChip(
+          NexoFilterPill(
             selected = state.filter == LibraryFilter.ONLINE,
+            label = stringResource(R.string.mode_online),
             onClick = { viewModel.onFilterChanged(LibraryFilter.ONLINE) },
-            label = { Text(stringResource(R.string.mode_online)) },
           )
         }
 
@@ -287,28 +333,19 @@ fun LibraryScreen(
 
         if (state.items.isEmpty()) {
           Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.padding(24.dp),
-            ) {
-              Icon(
-                Icons.Outlined.AudioFile,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp),
-              )
-              Text(stringResource(R.string.library_empty_title), style = MaterialTheme.typography.titleMedium)
-              Text(
-                stringResource(R.string.library_empty_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Spacer(Modifier.height(4.dp))
-              Button(onClick = onGoToStudio, modifier = Modifier.testTag("library_go_studio_button")) {
-                Text(stringResource(R.string.library_go_studio))
-              }
-            }
+            NexoEmptyState(
+              icon = Icons.Outlined.AudioFile,
+              title = stringResource(R.string.library_empty_title),
+              body = stringResource(R.string.library_empty_body),
+              action = {
+                Button(
+                  onClick = onGoToStudio,
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("library_go_studio_button"),
+                ) {
+                  Text(stringResource(R.string.library_go_studio))
+                }
+              },
+            )
           }
         } else if (isTwoPane) {
           Row(
@@ -317,7 +354,6 @@ fun LibraryScreen(
               .fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
           ) {
-            // Left Pane: Audio List
             LazyColumn(
               modifier = Modifier
                 .weight(0.56f)
@@ -357,7 +393,6 @@ fun LibraryScreen(
               }
             }
 
-            // Right Pane: Audio Inspector & Waveform Console
             LibraryInspectorPane(
               item = inspectedItem,
               playback = state.playback,
@@ -367,6 +402,7 @@ fun LibraryScreen(
               },
               onTogglePlayPause = viewModel::togglePlayPause,
               onSeekTo = viewModel::seekTo,
+              onOpenFullPlayer = onOpenFullPlayer,
               onExport = { formatDialogTarget = it },
               onShare = shareItem,
               onRename = { renameTarget = it; renameText = it.title },
@@ -377,48 +413,37 @@ fun LibraryScreen(
             )
           }
         } else {
-          // Portrait Handheld Layout
-          Column(
+          LazyColumn(
             modifier = Modifier
               .weight(1f)
               .fillMaxWidth()
               .widthIn(max = 680.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            LazyColumn(
-              modifier = Modifier.weight(1f).fillMaxWidth(),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              items(state.items, key = { it.id }) { item ->
-                val isCurrent = state.playback.currentFilePath == item.filePath
-                val isPlaying = isCurrent && state.playback.isPlaying
-                val isSelected = item.id in state.selectedIds
-                LibraryItemRow(
-                  item = item,
-                  isPlaying = isPlaying,
-                  isCurrent = isCurrent,
-                  isSelected = isSelected,
-                  isInspected = false,
-                  inMultiSelect = state.selectedIds.isNotEmpty(),
-                  onClick = {
-                    if (state.selectedIds.isNotEmpty()) viewModel.toggleSelection(item.id)
-                    else viewModel.playItem(item)
-                  },
-                  onLongClick = { viewModel.toggleSelection(item.id) },
-                  onPlayClick = { viewModel.playItem(item) },
-                  onRenameClick = { renameTarget = item; renameText = item.title },
-                  onExportClick = { formatDialogTarget = item },
-                  onShareClick = { shareItem(item) },
-                  onDeleteClick = { deleteConfirmIds = setOf(item.id) },
-                )
-              }
-            }
-
-            if (state.playback.currentFilePath != null) {
-              MiniAudioPlayerBar(
-                playback = state.playback,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onSeekTo = viewModel::seekTo,
+            items(state.items, key = { it.id }) { item ->
+              val isCurrent = state.playback.currentFilePath == item.filePath
+              val isPlaying = isCurrent && state.playback.isPlaying
+              val isSelected = item.id in state.selectedIds
+              LibraryItemRow(
+                item = item,
+                isPlaying = isPlaying,
+                isCurrent = isCurrent,
+                isSelected = isSelected,
+                isInspected = false,
+                inMultiSelect = state.selectedIds.isNotEmpty(),
+                onClick = {
+                  if (state.selectedIds.isNotEmpty()) {
+                    viewModel.toggleSelection(item.id)
+                  } else {
+                    viewModel.playItem(item)
+                  }
+                },
+                onLongClick = { viewModel.toggleSelection(item.id) },
+                onPlayClick = { viewModel.playItem(item) },
+                onRenameClick = { renameTarget = item; renameText = item.title },
+                onExportClick = { formatDialogTarget = item },
+                onShareClick = { shareItem(item) },
+                onDeleteClick = { deleteConfirmIds = setOf(item.id) },
               )
             }
           }
@@ -537,24 +562,26 @@ private fun LibraryItemRow(
   Surface(
     modifier = Modifier
       .fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick,
       ),
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = when {
       isSelected -> MaterialTheme.colorScheme.primaryContainer
-      isInspected -> MaterialTheme.colorScheme.surfaceContainerLow
+      isInspected || isCurrent -> MaterialTheme.colorScheme.surfaceContainerHigh
       else -> MaterialTheme.colorScheme.surface
     },
     border = BorderStroke(
       width = if (isInspected || isCurrent) 1.5.dp else 1.dp,
-      color = if (isInspected || isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+      color = if (isInspected || isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
     ),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+      modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       if (inMultiSelect) {
         Checkbox(
@@ -562,15 +589,27 @@ private fun LibraryItemRow(
           onCheckedChange = { onLongClick() },
         )
       } else {
-        IconButton(onClick = onPlayClick) {
-          Icon(
-            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
-            tint = MaterialTheme.colorScheme.primary,
-          )
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary,
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onPlayClick),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+              contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+              modifier = Modifier.size(24.dp),
+            )
+          }
         }
       }
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -580,26 +619,29 @@ private fun LibraryItemRow(
           }
           Text(
             text = item.title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
           )
         }
-        val dateStr = remember(item.createdAtEpochMs) {
-          SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(item.createdAtEpochMs))
-        }
         val mode = stringResource(if (item.isOnline) R.string.mode_online else R.string.mode_offline)
         Text(
-          text = "${formatDurationMs(item.durationMs)} · $dateStr · ${item.voiceName} · $mode · ${formatFileSize(item.sizeBytes)}",
+          text = "${item.voiceName} · ${formatDurationMs(item.durationMs)} · $mode",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 2,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
+
       Box {
         IconButton(onClick = { menuOpen = true }) {
-          Icon(Icons.Filled.MoreVert, contentDescription = null)
+          Icon(
+            imageVector = Icons.Filled.MoreVert,
+            contentDescription = item.title,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
           DropdownMenuItem(
@@ -632,6 +674,7 @@ private fun LibraryInspectorPane(
   onPlayItem: (AudioLibraryItem) -> Unit,
   onTogglePlayPause: () -> Unit,
   onSeekTo: (Long) -> Unit,
+  onOpenFullPlayer: () -> Unit,
   onExport: (AudioLibraryItem) -> Unit,
   onShare: (AudioLibraryItem) -> Unit,
   onRename: (AudioLibraryItem) -> Unit,
@@ -646,20 +689,11 @@ private fun LibraryInspectorPane(
   ) {
     if (item == null) {
       Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(
-            Icons.Outlined.AudioFile,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(40.dp),
-          )
-          Text(stringResource(R.string.library_inspector_empty_title), style = MaterialTheme.typography.titleMedium)
-          Text(
-            stringResource(R.string.library_inspector_empty_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        NexoEmptyState(
+          icon = Icons.Outlined.AudioFile,
+          title = stringResource(R.string.library_inspector_empty_title),
+          body = stringResource(R.string.library_inspector_empty_body),
+        )
       }
     } else {
       val isCurrent = playback.currentFilePath == item.filePath
@@ -698,6 +732,7 @@ private fun LibraryInspectorPane(
             playback = playback,
             onTogglePlayPause = onTogglePlayPause,
             onSeekTo = onSeekTo,
+            onOpenFullPlayer = onOpenFullPlayer,
           )
         } else {
           Surface(
@@ -727,7 +762,6 @@ private fun LibraryInspectorPane(
           }
         }
 
-        // Metadata table with JetBrains Mono values
         Surface(
           shape = RoundedCornerShape(14.dp),
           color = MaterialTheme.colorScheme.surface,

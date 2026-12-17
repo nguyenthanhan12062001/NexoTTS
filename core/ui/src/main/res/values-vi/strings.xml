@@ -258,4 +258,70 @@
     <string name="library_inspector_size">Dung lượng</string>
     <string name="library_inspector_tokens">Tokens</string>
     <string name="library_inspector_created">Ngày tạo</string>
+
+    <!-- Chuỗi giao diện 10 màn hình NexoTTS v2.0 -->
+    <string name="nav_models">Models</string>
+    <string name="nav_settings">Cài đặt</string>
+    <string name="app_tagline">Creative Voice Studio</string>
+    <string name="studio_char_counter">%1$d ký tự</string>
+    <string name="studio_expand_editor">Mở rộng trình soạn thảo</string>
+    <string name="studio_collapse_editor">Thu gọn trình soạn thảo</string>
+    <string name="studio_import_document">Tài liệu</string>
+    <string name="studio_paste_label">Dán</string>
+    <string name="studio_open_reader">Mở Document Reader</string>
+    <string name="studio_voice_params_summary">Tốc độ %.1fx</string>
+
+    <string name="library_count_format">%1$d bản ghi</string>
+    <string name="picker_filter_vietnam">Việt Nam</string>
+    <string name="picker_preview_bar_title">Nghe thử giọng</string>
+    <string name="picker_preview_idle">Nhấn nút phát trên giọng để nghe thử</string>
+    <string name="picker_preview_loading">Đang tạo mẫu nghe thử…</string>
+    <string name="picker_preview_playing">Đang phát: %1$s</string>
+
+    <string name="models_subtitle">Trung tâm quản lý AI Models</string>
+    <string name="models_search_hint">Tìm kiếm model…</string>
+    <string name="models_tab_piper">Piper</string>
+    <string name="models_tab_kokoro">Kokoro</string>
+    <string name="models_tab_vieneu">VieNeu</string>
+    <string name="models_import_local_cta">Nhập model cục bộ</string>
+    <string name="models_pick_target_title">Chọn model để nhập tệp</string>
+    <string name="models_summary_format">Tổng: %1$d model · Đã cài: %2$d · Còn lại: %3$d</string>
+    <string name="models_status_installed_short">Đã cài đặt</string>
+
+    <string name="settings_search_hint">Tìm kiếm cài đặt…</string>
+    <string name="settings_group_performance">Hiệu suất</string>
+    <string name="settings_group_engines">AI Engines</string>
+    <string name="settings_group_pronunciation">Phát âm</string>
+    <string name="settings_about_subtitle">Phiên bản · Thông tin ứng dụng</string>
+    <string name="settings_audio_summary_on">Tự phát · Âm báo hoàn tất</string>
+    <string name="settings_audio_summary_custom">Điều khiển phát &amp; phản hồi</string>
+    <string name="settings_performance_summary">%1$s · %2$d nhân CPU</string>
+    <string name="settings_updates_summary">%1$s · v%2$s</string>
+
+    <string name="title_document_reader">Document Reader</string>
+    <string name="reader_page_counter">%1$d / %2$d</string>
+    <string name="reader_sleep_after">Ngủ sau\n%1$s</string>
+    <string name="reader_sleep_button">Ngủ sau</string>
+    <string name="reader_empty_title">Chưa mở tài liệu nào</string>
+    <string name="reader_empty_body">Nhập tệp EPUB, PDF, TXT hoặc chuyển văn bản đang soạn từ Studio sang để đọc.</string>
+    <string name="reader_open_full">Mở trình đọc</string>
+
+    <string name="title_voice_cloning">Voice Cloning</string>
+    <string name="clone_hero_title">Tạo bản sao giọng nói</string>
+    <string name="clone_hero_desc">Chọn một tệp âm thanh mẫu rõ nét trên thiết bị để trích xuất đặc trưng giọng nói.</string>
+    <string name="clone_pick_file_cta">Chọn file âm thanh</string>
+    <string name="clone_create_cta">Tạo giọng nhân bản</string>
+    <string name="clone_selected_file_label">Tệp mẫu đã chọn</string>
+    <string name="clone_saved_voices_title">Giọng nhân bản đã lưu</string>
+
+    <string name="title_now_playing">Đang phát</string>
+    <string name="cd_close_player">Đóng trình phát thu gọn</string>
+    <string name="cd_open_player">Mở trình phát đầy đủ</string>
+    <string name="cd_rewind_10s">Tua lùi 10 giây</string>
+    <string name="cd_forward_10s">Tua tới 10 giây</string>
+
+    <string name="title_about">Giới thiệu</string>
+    <string name="about_headline">Lột xác hoàn toàn\nTrải nghiệm đỉnh cao</string>
+    <string name="about_body">Không gian sáng tạo giọng nói AI ngoại tuyến và trực tuyến chuyên nghiệp, hỗ trợ đọc tài liệu và nhân bản giọng nói.</string>
+    <string name="about_version_format">Phiên bản %1$s (%2$d)</string>
 </resources>

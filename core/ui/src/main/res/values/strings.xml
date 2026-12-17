@@ -258,4 +258,70 @@
     <string name="library_inspector_size">File size</string>
     <string name="library_inspector_tokens">Tokens</string>
     <string name="library_inspector_created">Created</string>
+
+    <!-- NexoTTS v2.0 10-Screen Creative Voice Studio Strings -->
+    <string name="nav_models">Models</string>
+    <string name="nav_settings">Settings</string>
+    <string name="app_tagline">Creative Voice Studio</string>
+    <string name="studio_char_counter">%1$d chars</string>
+    <string name="studio_expand_editor">Expand editor</string>
+    <string name="studio_collapse_editor">Collapse editor</string>
+    <string name="studio_import_document">Document</string>
+    <string name="studio_paste_label">Paste</string>
+    <string name="studio_open_reader">Open Document Reader</string>
+    <string name="studio_voice_params_summary">Speed %.1fx</string>
+
+    <string name="library_count_format">%1$d recordings</string>
+    <string name="picker_filter_vietnam">Vietnam</string>
+    <string name="picker_preview_bar_title">Preview voice</string>
+    <string name="picker_preview_idle">Tap play on any voice to audition</string>
+    <string name="picker_preview_loading">Generating sample…</string>
+    <string name="picker_preview_playing">Playing: %1$s</string>
+
+    <string name="models_subtitle">AI Model Management Hub</string>
+    <string name="models_search_hint">Search models…</string>
+    <string name="models_tab_piper">Piper</string>
+    <string name="models_tab_kokoro">Kokoro</string>
+    <string name="models_tab_vieneu">VieNeu</string>
+    <string name="models_import_local_cta">Import local model</string>
+    <string name="models_pick_target_title">Select model to import files</string>
+    <string name="models_summary_format">Total: %1$d · Installed: %2$d · Remaining: %3$d</string>
+    <string name="models_status_installed_short">Installed</string>
+
+    <string name="settings_search_hint">Search settings…</string>
+    <string name="settings_group_performance">Performance</string>
+    <string name="settings_group_engines">AI Engines</string>
+    <string name="settings_group_pronunciation">Pronunciation</string>
+    <string name="settings_about_subtitle">Version · App Info</string>
+    <string name="settings_audio_summary_on">Auto-play &amp; completion chime</string>
+    <string name="settings_audio_summary_custom">Playback &amp; feedback controls</string>
+    <string name="settings_performance_summary">%1$s · %2$d CPU cores</string>
+    <string name="settings_updates_summary">%1$s · v%2$s</string>
+
+    <string name="title_document_reader">Document Reader</string>
+    <string name="reader_page_counter">%1$d / %2$d</string>
+    <string name="reader_sleep_after">Sleep in\n%1$s</string>
+    <string name="reader_sleep_button">Sleep timer</string>
+    <string name="reader_empty_title">No document loaded</string>
+    <string name="reader_empty_body">Import an EPUB, PDF, or TXT file, or read the draft from Studio.</string>
+    <string name="reader_open_full">Open Reader</string>
+
+    <string name="title_voice_cloning">Voice Cloning</string>
+    <string name="clone_hero_title">Create a voice clone</string>
+    <string name="clone_hero_desc">Select a clean voice sample from your device to create a custom offline voice.</string>
+    <string name="clone_pick_file_cta">Choose audio file</string>
+    <string name="clone_create_cta">Create cloned voice</string>
+    <string name="clone_selected_file_label">Selected sample</string>
+    <string name="clone_saved_voices_title">Cloned voices</string>
+
+    <string name="title_now_playing">Now Playing</string>
+    <string name="cd_close_player">Close mini-player</string>
+    <string name="cd_open_player">Open full audio player</string>
+    <string name="cd_rewind_10s">Rewind 10 seconds</string>
+    <string name="cd_forward_10s">Forward 10 seconds</string>
+
+    <string name="title_about">About</string>
+    <string name="about_headline">Reimagined Studio\nElevated Voice Craft</string>
+    <string name="about_body">Complete offline and cloud voice creation workspace with real-time acoustic waveform feedback, document reading, and local voice cloning.</string>
+    <string name="about_version_format">Version %1$s (%2$d)</string>
 </resources>
