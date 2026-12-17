@@ -6,6 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlin.math.roundToLong
 
 data class VieNeuVoiceData(
@@ -65,6 +66,25 @@ private data class VoicesJsonPreset(
   @SerialName("ref_seconds") val refSeconds: Float = 5.0f,
   @SerialName("speaker_emb") val speakerEmb: List<Float> = emptyList(),
   val style: List<List<Float>> = emptyList(),
+  val codes: List<List<Int>>? = null,
+)
+
+@Serializable
+private data class TurboVoicesJsonRoot(
+  @SerialName("default_voice") val defaultVoice: String? = null,
+  val presets: Map<String, TurboVoicesJsonPreset> = emptyMap(),
+)
+
+@Serializable
+private data class TurboVoicesJsonPreset(
+  val description: String = "",
+  val gender: String = "",
+  val region: String = "",
+  val featured: Int? = null,
+  val aliases: List<String> = emptyList(),
+  @SerialName("ref_seconds") val refSeconds: Float = 5.0f,
+  @SerialName("speaker_emb") val speakerEmb: List<Float> = emptyList(),
+  val style: JsonElement? = null,
   val codes: List<List<Int>>? = null,
 )
 
@@ -137,7 +157,7 @@ object VieNeuVoiceStore {
     val aliasMap = linkedMapOf<String, String>()
     var defaultVoice: String? = null
 
-    fun ingest(root: VoicesJsonRoot) {
+    fun ingest(root: TurboVoicesJsonRoot) {
       for ((name, p) in root.presets) {
         if (p.speakerEmb.size != SPEAKER_EMB_DIM) continue
         val rawCodes = p.codes?.map { row -> row.toIntArray() }
@@ -179,12 +199,12 @@ object VieNeuVoiceStore {
 
     stream?.use { s ->
       val raw = s.bufferedReader(Charsets.UTF_8).readText()
-      runCatching { json.decodeFromString<VoicesJsonRoot>(raw) }.getOrNull()?.let(::ingest)
+      runCatching { json.decodeFromString<TurboVoicesJsonRoot>(raw) }.getOrNull()?.let(::ingest)
     }
 
     if (voicesJsonFile != null && voicesJsonFile.isFile && voicesJsonFile.length() > 0L) {
       runCatching {
-        json.decodeFromString<VoicesJsonRoot>(voicesJsonFile.readText(Charsets.UTF_8))
+        json.decodeFromString<TurboVoicesJsonRoot>(voicesJsonFile.readText(Charsets.UTF_8))
       }.getOrNull()?.let(::ingest)
     }
 

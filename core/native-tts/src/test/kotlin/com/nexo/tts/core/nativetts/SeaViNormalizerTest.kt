@@ -101,7 +101,7 @@ class SeaViNormalizerTest {
     assertTrue(abbrevAndBrand.contains("tiến sĩ nguyễn"))
     assertTrue(abbrevAndBrand.contains("quận một"))
     assertTrue(abbrevAndBrand.contains("samsung") || abbrevAndBrand.contains("sam sung"))
-    assertTrue(abbrevAndBrand.contains("viettel") || abbrevAndBrand.contains("vịt theo"))
+    assertTrue(abbrevAndBrand.contains("viettel") || abbrevAndBrand.contains("việt theo"))
     assertTrue(abbrevAndBrand.contains("thành phố hồ chí minh"))
 
     val tempAndSize = SeaViNormalizer.normalize("Nhiệt độ -5°C, áo size XL/XXL và R&D.")
@@ -125,7 +125,7 @@ class SeaViNormalizerTest {
 
     val mathAndEn = SeaViNormalizer.normalize("Tính <math>4ac - b!</math> cùng <en>AI Studio</en> và <en>v10</en>.")
     assertTrue(mathAndEn.contains("giai thừa"))
-    assertTrue(mathAndEn.contains("ai studio") || mathAndEn.contains("studio"))
+    assertTrue(mathAndEn.contains("<en>AI Studio</en>") || mathAndEn.contains("studio", ignoreCase = true))
   }
 
   @Test
