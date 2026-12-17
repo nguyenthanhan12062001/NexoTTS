@@ -99,7 +99,8 @@ public:
             ttsCfg.model.kokoro.data_dir = config.espeak_data_dir.c_str();
             ttsCfg.model.kokoro.dict_dir = "";
             ttsCfg.model.kokoro.lexicon = config.lexicon_file.c_str();
-            ttsCfg.model.kokoro.lang = "";
+            // sherpa-onnx v1.11.5 Kokoro C API does not include `lang` (added in v1.12.2+);
+            // lexicon (us-en/gb-en) + espeak-ng-data handle Kokoro v1.0 multi-speaker English.
             ttsCfg.model.kokoro.length_scale = 1.0f;
         }
 
