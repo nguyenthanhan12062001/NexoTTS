@@ -47,7 +47,7 @@ object VietnameseTextNormalizer {
       val d = m.groupValues[1].toIntOrNull()
       val mo = m.groupValues[2].toIntOrNull()
       val y = m.groupValues[3].toIntOrNull()
-      if (d in 1..31 && mo in 1..12 && y != null) {
+      if (d != null && d in 1..31 && mo != null && mo in 1..12 && y != null) {
         "ngày ${readNumber(d.toLong())} tháng ${readNumber(mo.toLong())} năm ${readNumber(y.toLong())}"
       } else {
         m.value
@@ -57,7 +57,7 @@ object VietnameseTextNormalizer {
       val prefix = m.groupValues[1]
       val d = m.groupValues[2].toIntOrNull()
       val mo = m.groupValues[3].toIntOrNull()
-      if (d in 1..31 && mo in 1..12) {
+      if (d != null && d in 1..31 && mo != null && mo in 1..12) {
         "$prefix ${readNumber(d.toLong())} tháng ${readNumber(mo.toLong())}"
       } else {
         m.value
@@ -67,9 +67,9 @@ object VietnameseTextNormalizer {
       val h = m.groupValues[1].toIntOrNull()
       val minStr = m.groupValues[2]
       val min = minStr.toIntOrNull()
-      if (h in 0..24 && (minStr.isEmpty() || min in 0..59)) {
-        if (min == null || min == 0) "${readNumber(h!!.toLong())} giờ"
-        else "${readNumber(h!!.toLong())} giờ ${readNumber(min.toLong())} phút"
+      if (h != null && h in 0..24 && (minStr.isEmpty() || (min != null && min in 0..59))) {
+        if (min == null || min == 0) "${readNumber(h.toLong())} giờ"
+        else "${readNumber(h.toLong())} giờ ${readNumber(min.toLong())} phút"
       } else {
         m.value
       }
