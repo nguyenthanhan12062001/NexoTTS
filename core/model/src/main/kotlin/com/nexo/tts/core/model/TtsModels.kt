@@ -27,6 +27,8 @@ data class ModelArtifactFile(
   val downloadUrl: String,
   val sha256: String,
   val bytes: Long,
+  val optional: Boolean = false,
+  val fallbackUrl: String? = null,
 )
 
 @Serializable
@@ -62,6 +64,8 @@ data class VoiceProfile(
   val speakerId: Int = 0,
   val isOnline: Boolean = false,
   val isFavorite: Boolean = false,
+  val presetKey: String? = null,
+  val isCloned: Boolean = false,
 )
 
 @Serializable
@@ -72,6 +76,10 @@ data class TtsSynthesisParams(
   val noiseScale: Float = 0.667f,
   val speakerId: Int = 0,
   val referenceAudioPath: String? = null,
+  val voicePresetKey: String? = null,
+  val steps: Int = 16,
+  val cfg: Float = 3.0f,
+  val sway: Float = 0.0f,
 )
 
 data class TextChunk(

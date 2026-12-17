@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.nexo.tts.core.model.ModelArtifactFile
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -22,7 +23,6 @@ class ModelDownloadWorker(
     val spec = ModelCatalog.findModel(modelId)
       ?: return Result.failure(workDataOf(KEY_ERROR to "Unknown model id: $modelId"))
 
-    // Ensure shared espeak-ng-data is provisioned for offline TTS engines (Piper / Kokoro)
     if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER || spec.engine == com.nexo.tts.core.model.EngineType.KOKORO) {
       try {
         EspeakDataProvisioner.ensureInstalled(applicationContext)
@@ -46,52 +46,39 @@ class ModelDownloadWorker(
         }
 
         val part = File(modelDir, "${artifact.relativePath}.part")
-        val request = Request.Builder()
-          .url(artifact.downloadUrl)
-          .header("User-Agent", "NexoTTS-Android-App")
-          .build()
-
-        client.newCall(request).execute().use { response ->
-          check(response.isSuccessful) { "HTTP ${response.code} downloading ${artifact.relativePath}" }
-          val body = checkNotNull(response.body) { "Empty body for ${artifact.relativePath}" }
-          val contentType = response.header("Content-Type").orEmpty()
-          if (contentType.contains("text/html", ignoreCase = true)) {
-            error("Download URL for ${artifact.relativePath} returned HTML instead of binary (check Hugging Face LFS link).")
-          }
-
-          val contentLen = body.contentLength().takeIf { it > 0L } ?: artifact.bytes
-          var downloadedFile = 0L
-          var lastTick = 0L
-
-          body.byteStream().use { input ->
-            part.outputStream().use { output ->
-              val buffer = ByteArray(64 * 1024)
-              while (true) {
-                currentCoroutineContext().ensureActive()
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
-                downloadedFile += read
-                val now = System.nanoTime()
-                if (now - lastTick > 250_000_000L) {
-                  setProgress(
-                    workDataOf(
-                      KEY_DOWNLOADED to (completedBeforeCurrent + downloadedFile),
-                      KEY_TOTAL to totalExpected.coerceAtLeast(completedBeforeCurrent + contentLen),
-                      KEY_PHASE to "downloading",
-                    )
-                  )
-                  lastTick = now
-                }
-              }
-              output.fd.sync()
-            }
-          }
+        val urls = buildList {
+          add(artifact.downloadUrl)
+          artifact.fallbackUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
         }
 
-        if ((artifact.relativePath.endsWith(".onnx") || artifact.relativePath.endsWith(".gguf")) && part.length() < 4096L) {
+        var lastFailure: Throwable? = null
+        var succeeded = false
+        for (url in urls) {
+          val attempt = runCatching {
+            downloadArtifactUrl(
+              url = url,
+              artifact = artifact,
+              part = part,
+              completedBeforeCurrent = completedBeforeCurrent,
+              totalExpected = totalExpected,
+            )
+          }
+          if (attempt.isSuccess) {
+            succeeded = true
+            break
+          }
+          val ex = attempt.exceptionOrNull()
+          if (ex is kotlinx.coroutines.CancellationException) throw ex
+          lastFailure = ex
           part.delete()
-          error("Downloaded ${artifact.relativePath} is unexpectedly small (possible unresolved LFS pointer).")
+        }
+
+        if (!succeeded) {
+          if (artifact.optional) {
+            completedBeforeCurrent += artifact.bytes
+            continue
+          }
+          throw (lastFailure ?: IllegalStateException("Failed downloading ${artifact.relativePath}"))
         }
 
         setProgress(workDataOf(KEY_PHASE to "verifying"))
@@ -103,6 +90,7 @@ class ModelDownloadWorker(
             "Checksum mismatch for ${artifact.relativePath}"
           }
         }
+        if (target.exists()) target.delete()
         check(part.renameTo(target)) { "Failed to install ${artifact.relativePath}" }
         completedBeforeCurrent += artifact.bytes
       }
@@ -112,6 +100,62 @@ class ModelDownloadWorker(
     } catch (e: Exception) {
       if (e is kotlinx.coroutines.CancellationException) throw e
       Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Model download failed")))
+    }
+  }
+
+  private suspend fun downloadArtifactUrl(
+    url: String,
+    artifact: ModelArtifactFile,
+    part: File,
+    completedBeforeCurrent: Long,
+    totalExpected: Long,
+  ) {
+    val request = Request.Builder()
+      .url(url)
+      .header("User-Agent", "NexoTTS-Android-App")
+      .build()
+
+    client.newCall(request).execute().use { response ->
+      check(response.isSuccessful) { "HTTP ${response.code} downloading ${artifact.relativePath}" }
+      val body = checkNotNull(response.body) { "Empty body for ${artifact.relativePath}" }
+      val contentType = response.header("Content-Type").orEmpty()
+      if (contentType.contains("text/html", ignoreCase = true)) {
+        error("Download URL for ${artifact.relativePath} returned HTML instead of binary (check Hugging Face LFS link).")
+      }
+
+      val contentLen = body.contentLength().takeIf { it > 0L } ?: artifact.bytes
+      var downloadedFile = 0L
+      var lastTick = 0L
+
+      body.byteStream().use { input ->
+        part.outputStream().use { output ->
+          val buffer = ByteArray(64 * 1024)
+          while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = input.read(buffer)
+            if (read < 0) break
+            output.write(buffer, 0, read)
+            downloadedFile += read
+            val now = System.nanoTime()
+            if (now - lastTick > 250_000_000L) {
+              setProgress(
+                workDataOf(
+                  KEY_DOWNLOADED to (completedBeforeCurrent + downloadedFile),
+                  KEY_TOTAL to totalExpected.coerceAtLeast(completedBeforeCurrent + contentLen),
+                  KEY_PHASE to "downloading",
+                )
+              )
+              lastTick = now
+            }
+          }
+          output.fd.sync()
+        }
+      }
+    }
+
+    if ((artifact.relativePath.endsWith(".onnx") || artifact.relativePath.endsWith(".gguf")) && part.length() < 4096L) {
+      part.delete()
+      error("Downloaded ${artifact.relativePath} is unexpectedly small (possible unresolved LFS pointer).")
     }
   }
 

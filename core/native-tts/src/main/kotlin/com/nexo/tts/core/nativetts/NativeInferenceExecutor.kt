@@ -1,6 +1,7 @@
 package com.nexo.tts.core.nativetts
 
 import android.content.Context
+import android.net.Uri
 import com.nexo.tts.core.model.AccelerationBackend
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.HardwareCapabilities
@@ -47,16 +48,119 @@ class NativeInferenceExecutor(private val context: Context) {
   @Volatile
   private var cachedHardware: HardwareCapabilities? = null
 
+  @Volatile
+  private var cachedNanoEngine: VieNeuNanoEngine? = null
+  private var cachedNanoDir: String? = null
+  private var cachedPhonemizer: SeaG2pPhonemizer? = null
+  private var cachedDictPath: String? = null
+
   suspend fun probeHardware(): HardwareCapabilities = withContext(inferenceDispatcher) {
     NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
   }
 
   fun cancelCurrent() {
     NativeTtsBridge.nativeCancel()
+    cachedNanoEngine?.cancel()
   }
 
   suspend fun release() = withContext(inferenceDispatcher) {
+    releaseNanoLocked()
     NativeTtsBridge.nativeReleaseModel()
+  }
+
+  private fun releaseNanoLocked() {
+    runCatching { cachedNanoEngine?.release() }
+    cachedNanoEngine = null
+    cachedNanoDir = null
+    cachedPhonemizer = null
+    cachedDictPath = null
+  }
+
+  private fun getOrInitNanoLocked(modelDir: File, threads: Int): Pair<VieNeuNanoEngine, SeaG2pPhonemizer> {
+    if (NativeTtsBridge.isLibraryLoaded) {
+      NativeTtsBridge.nativeReleaseModel()
+    }
+    val dirPath = modelDir.absolutePath
+    val engine = if (cachedNanoEngine != null && cachedNanoDir == dirPath) {
+      cachedNanoEngine!!
+    } else {
+      releaseNanoLocked()
+      VieNeuNanoEngine(modelDir = modelDir, numThreads = threads).also {
+        cachedNanoEngine = it
+        cachedNanoDir = dirPath
+      }
+    }
+    val dictFile = File(modelDir, "sea_g2p.bin")
+    require(dictFile.isFile && dictFile.length() > 32L) {
+      "Thiếu tệp từ điển sea_g2p.bin trong thư mục VieNeu Nano."
+    }
+    val phonemizer = if (cachedPhonemizer != null && cachedDictPath == dictFile.absolutePath) {
+      cachedPhonemizer!!
+    } else {
+      SeaG2pPhonemizer.load(dictFile).also {
+        cachedPhonemizer = it
+        cachedDictPath = dictFile.absolutePath
+      }
+    }
+    engine.resetCancel()
+    return engine to phonemizer
+  }
+
+  private fun resolveVieNeuVoiceLocked(
+    nano: VieNeuNanoEngine,
+    params: TtsSynthesisParams,
+    modelDir: File,
+  ): VieNeuVoiceData {
+    val cloningDir = File(context.filesDir, "voice_cloning_refs")
+    val presetKey = params.voicePresetKey
+    if (!presetKey.isNullOrBlank() && presetKey.startsWith("clone:")) {
+      return VieNeuVoiceStore.loadClonedVoice(cloningDir, presetKey)
+        ?: error("Không tìm thấy giọng nhân bản đã lưu ($presetKey).")
+    }
+
+    val refPath = params.referenceAudioPath
+    if (!refPath.isNullOrBlank()) {
+      val refFile = File(refPath)
+      if (refFile.isFile) {
+        if (refFile.name.endsWith(VieNeuVoiceStore.CLONE_FILE_SUFFIX)) {
+          return VieNeuVoiceStore.loadClonedVoice(refFile.parentFile ?: modelDir, refFile.absolutePath)
+            ?: error("Tệp giọng nhân bản không hợp lệ.")
+        }
+        val decoded = AudioSampleDecoder.decodeAndPreclean(refFile)
+        val (spk, style) = nano.prepareReference(decoded, denoise = true)
+        return VieNeuVoiceData(
+          name = refFile.nameWithoutExtension,
+          gender = "Đa dạng",
+          description = "Voice Cloning",
+          speakerEmb = spk,
+          styleTokens = style,
+        )
+      }
+    }
+
+    return nano.resolvePresetVoice(presetKey, params.speakerId)
+  }
+
+  suspend fun enrollVieNeuVoice(
+    modelDir: File,
+    audioUri: Uri,
+    voiceName: String,
+    gender: String,
+    denoise: Boolean,
+    cloningDir: File,
+  ): ClonedVoiceRecord = withContext(inferenceDispatcher) {
+    val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+    val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri)
+    val (nano, _) = getOrInitNanoLocked(modelDir, hw.recommendedThreads)
+    val (spk, style) = nano.prepareReference(decoded, denoise = denoise)
+    VieNeuVoiceStore.saveClonedVoice(
+      cloningDir = cloningDir,
+      name = voiceName,
+      gender = gender,
+      speakerEmb = spk,
+      styleTokens = style,
+      description = if (denoise) "Voice Cloning · Denoise" else "Voice Cloning · Offline",
+    )
   }
 
   suspend fun synthesizeToWav(
@@ -70,10 +174,27 @@ class NativeInferenceExecutor(private val context: Context) {
     audioPlayer: AudioStreamPlayer? = null,
     onProgress: (SynthesisProgress) -> Unit = {},
   ): NativeSynthesisOutput = withContext(inferenceDispatcher) {
+    val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+
+    if (model.engine == EngineType.VIENEU_NANO) {
+      return@withContext synthesizeVieNeuToWavLocked(
+        text = text,
+        model = model,
+        paths = paths,
+        params = params,
+        hw = hw,
+        outputWavFile = outputWavFile,
+        streamToSpeaker = streamToSpeaker,
+        audioPlayer = audioPlayer,
+        onProgress = onProgress,
+      )
+    }
+
     if (!NativeTtsBridge.isLibraryLoaded) {
       throw IllegalStateException("Native C++ library (libnexo_tts.so) is not loaded on this device.")
     }
-    val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+    releaseNanoLocked()
+
     val chunks = TextChunker.splitIntoChunks(text, languageCode = model.languageCode)
     if (chunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
@@ -187,7 +308,6 @@ class NativeInferenceExecutor(private val context: Context) {
 
         totalTokens += chunk.estimatedTokens
 
-        // Insert natural sentence pause silence between chunks
         if (idx < chunks.lastIndex && params.pauseMs > 0) {
           val silenceSamples = ((detectedSampleRate * params.pauseMs) / 1000.0).roundToInt()
           if (silenceSamples > 0) {
@@ -215,6 +335,144 @@ class NativeInferenceExecutor(private val context: Context) {
       wavWriter.abortAndDelete()
       if (cancelled) throw InterruptedException("Cancelled")
       throw t
+    }
+  }
+
+  private fun synthesizeVieNeuToWavLocked(
+    text: String,
+    model: TtsModelSpec,
+    paths: ResolvedModelPaths,
+    params: TtsSynthesisParams,
+    hw: HardwareCapabilities,
+    outputWavFile: File,
+    streamToSpeaker: Boolean,
+    audioPlayer: AudioStreamPlayer?,
+    onProgress: (SynthesisProgress) -> Unit,
+  ): NativeSynthesisOutput {
+    val plan = VieNeuChunker.normalizeToChunksWithGaps(text, maxChars = 140)
+    if (plan.chunks.isEmpty()) {
+      throw IllegalArgumentException("Input text has no readable content.")
+    }
+
+    val (nano, phonemizer) = getOrInitNanoLocked(paths.modelDir, hw.recommendedThreads)
+    val voice = resolveVieNeuVoiceLocked(nano, params, paths.modelDir)
+    val sampleRate = nano.sampleRate
+    val backendLabel = "ONNX CPU (${hw.recommendedThreads}T · ${params.steps} steps)"
+    val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
+
+    val wavWriter = WavFileWriter(outputWavFile)
+    var totalSamples = 0L
+    var totalTokens = 0
+    var prevChunkWav: FloatArray? = null
+
+    try {
+      for ((idx, chunkText) in plan.chunks.withIndex()) {
+        onProgress(SynthesisProgress(idx, plan.chunks.size, backendLabel))
+        val phones = phonemizer.phonemizeChunk(chunkText)
+        if (phones.isBlank()) {
+          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          continue
+        }
+        val rawWav = nano.infer(
+          phones = phones,
+          voice = voice,
+          steps = params.steps,
+          cfg = params.cfg,
+          sway = params.sway,
+          speed = params.speed,
+          seed = 1234L + idx,
+        )
+        if (rawWav.isEmpty()) {
+          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          continue
+        }
+
+        val scaled = if (params.volume == 1.0f) {
+          rawWav
+        } else {
+          FloatArray(rawWav.size) { i -> (rawWav[i] * params.volume).coerceIn(-1f, 1f) }
+        }
+
+        val prev = prevChunkWav
+        if (prev != null && idx - 1 in plan.gaps.indices && pauseScale > 0f) {
+          val basePauseSec = plan.gaps[idx - 1].silenceSec * pauseScale
+          val padCount = VieNeuAudioDsp.pausePadSamples(prev, scaled, sampleRate, basePauseSec)
+          if (padCount > 0) {
+            val silence = FloatArray(padCount)
+            wavWriter.appendFloatSamples(silence, sampleRate)
+            totalSamples += padCount
+            if (streamToSpeaker && audioPlayer != null) {
+              audioPlayer.writeStreamingPcm(silence, sampleRate)
+            }
+          }
+        }
+
+        wavWriter.appendFloatSamples(scaled, sampleRate)
+        totalSamples += scaled.size
+        if (streamToSpeaker && audioPlayer != null) {
+          audioPlayer.writeStreamingPcm(scaled, sampleRate)
+        }
+        prevChunkWav = scaled
+        totalTokens += TextChunker.estimateTextTokens(chunkText)
+        onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+      }
+
+      wavWriter.finish(sampleRate)
+      val durationMs = if (sampleRate > 0) (totalSamples * 1000L) / sampleRate else 0L
+      return NativeSynthesisOutput(
+        wavFile = outputWavFile,
+        durationMs = durationMs,
+        sampleRateHz = sampleRate,
+        tokensProcessed = totalTokens,
+        backendUsed = backendLabel,
+      )
+    } catch (t: Throwable) {
+      wavWriter.abortAndDelete()
+      throw t
+    }
+  }
+
+  /**
+   * Streams 24 kHz float PCM chunks for Android's [android.speech.tts.TextToSpeechService].
+   */
+  suspend fun synthesizeVieNeuForSystemService(
+    text: String,
+    paths: ResolvedModelPaths,
+    params: TtsSynthesisParams,
+    onChunk: (samples: FloatArray, sampleRate: Int) -> Boolean,
+  ) = withContext(inferenceDispatcher) {
+    val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
+    val plan = VieNeuChunker.normalizeToChunksWithGaps(text, maxChars = 140)
+    if (plan.chunks.isEmpty()) return@withContext
+
+    val (nano, phonemizer) = getOrInitNanoLocked(paths.modelDir, hw.recommendedThreads)
+    val voice = resolveVieNeuVoiceLocked(nano, params, paths.modelDir)
+    val sampleRate = nano.sampleRate
+    val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
+    var prevChunkWav: FloatArray? = null
+
+    for ((idx, chunkText) in plan.chunks.withIndex()) {
+      val phones = phonemizer.phonemizeChunk(chunkText)
+      if (phones.isBlank()) continue
+      val rawWav = nano.infer(
+        phones = phones,
+        voice = voice,
+        steps = params.steps,
+        cfg = params.cfg,
+        sway = params.sway,
+        speed = params.speed,
+        seed = 1234L + idx,
+      )
+      if (rawWav.isEmpty()) continue
+      val prev = prevChunkWav
+      if (prev != null && idx - 1 in plan.gaps.indices && pauseScale > 0f) {
+        val pad = VieNeuAudioDsp.pausePadSamples(prev, rawWav, sampleRate, plan.gaps[idx - 1].silenceSec * pauseScale)
+        if (pad > 0) {
+          if (!onChunk(FloatArray(pad), sampleRate)) break
+        }
+      }
+      prevChunkWav = rawWav
+      if (!onChunk(rawWav, sampleRate)) break
     }
   }
 }

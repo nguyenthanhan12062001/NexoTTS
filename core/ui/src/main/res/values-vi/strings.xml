@@ -69,9 +69,26 @@
     <string name="control_noise_scale">Độ biến thiên ngữ điệu</string>
     <string name="control_speaker">Phong cách giọng</string>
     <string name="control_speaker_id">Mã giọng đọc (Speaker ID)</string>
-    <string name="control_voice_cloning">Mẫu giọng nhân bản</string>
+    <string name="control_voice_cloning">Nhân bản giọng nói (Offline)</string>
     <string name="control_voice_cloning_none">Giọng mặc định</string>
-    <string name="control_pick_cloning_wav">Chọn tệp WAV mẫu (3–10 giây)</string>
+    <string name="control_pick_cloning_wav">Chọn tệp âm thanh để nhân bản (3–30 giây)</string>
+    <string name="control_steps">Số bước tạo sóng (Steps)</string>
+    <string name="control_steps_fast">8 (Nhanh)</string>
+    <string name="control_steps_balanced">16 (Cân bằng)</string>
+    <string name="control_steps_high">24 (Chi tiết)</string>
+    <string name="control_cfg">Độ bám sát giọng (CFG)</string>
+    <string name="control_sway">Phân bổ bước (Sway)</string>
+    <string name="clone_dialog_title">Tạo giọng nhân bản</string>
+    <string name="clone_name_label">Tên giọng đọc</string>
+    <string name="clone_name_hint">Ví dụ: Giọng của tôi</string>
+    <string name="clone_gender_label">Phân loại giọng</string>
+    <string name="clone_gender_neutral">Trung tính</string>
+    <string name="clone_denoise_label">Lọc tạp âm mẫu thu (Denoiser)</string>
+    <string name="clone_enrolling_progress">Đang trích xuất đặc trưng giọng nói…</string>
+    <string name="clone_enrolled_notice">Đã lưu giọng nhân bản "%1$s"</string>
+    <string name="clone_missing_model_notice">Vui lòng tải VieNeu-TTS v3 Nano trước khi nhân bản giọng.</string>
+    <string name="clone_empty_list">Chưa có giọng nhân bản. Hãy chọn đoạn ghi âm sạch 3–30 giây (WAV/MP3/M4A).</string>
+    <string name="clone_badge">Nhân bản</string>
 
     <!-- Bộ chọn giọng -->
     <string name="picker_title">Chọn giọng đọc</string>
@@ -92,7 +109,7 @@
     <string name="library_empty_title">Chưa có âm thanh nào</string>
     <string name="library_empty_body">Hãy quay về Studio để tạo bản ghi âm đầu tiên của bạn.</string>
     <string name="library_go_studio">Về Studio</string>
-    <string name="library_selected_count">Đã chọn %1$d mục</string>
+    <string name="library_selected_count">%1$d mục</string>
     <string name="library_delete_confirm_title">Xóa các mục đã chọn?</string>
     <string name="library_delete_confirm_body">Bạn có chắc muốn xóa %1$d tệp âm thanh đã chọn?</string>
     <string name="library_deleted_snackbar">Đã xóa %1$d mục</string>
@@ -145,14 +162,14 @@
     <string name="settings_checking_updates">Đang kiểm tra…</string>
     <string name="settings_section_about">Giới thiệu</string>
     <string name="settings_about_title">NexoTTS · Nguyen Thanh An+</string>
-    <string name="settings_about_desc">Công cụ chuyển văn bản thành giọng nói hỗ trợ cả Offline (Piper, Kokoro) và Online, cho phép chọn giọng đọc, tùy chỉnh cách đọc, tạo và quản lý tệp âm thanh.</string>
+    <string name="settings_about_desc">Công cụ chuyển văn bản thành giọng nói hỗ trợ Offline (Piper, Kokoro, VieNeu-TTS v3 Nano kèm Voice Cloning ngoại tuyến) và Online, cho phép tùy chỉnh giọng đọc và quản lý tệp âm thanh.</string>
 
     <!-- Card Phần cứng -->
     <string name="hardware_card_title">Tăng tốc phần cứng</string>
     <string name="hardware_cpu_summary">CPU: %1$d nhân lớn · %2$d luồng · %3$s · còn %4$d MB RAM</string>
     <string name="hardware_gpu_summary">GPU: %1$s</string>
     <string name="hardware_gpu_unavailable">Không phát hiện GPU Vulkan tương thích (dùng CPU)</string>
-    <string name="hardware_fallback_hint">Piper và Kokoro luôn chạy trên CPU để ổn định. Chế độ AUTO dành sẵn Vulkan cho các model hỗ trợ GPU sau này.</string>
+    <string name="hardware_fallback_hint">Piper, Kokoro và VieNeu-TTS v3 Nano chạy trên CPU ONNX Runtime để ổn định. Chế độ AUTO dành sẵn Vulkan cho các model hỗ trợ GPU sau này.</string>
 
     <!-- Hộp thoại cập nhật -->
     <string name="update_available_title">Có bản cập nhật %1$s</string>

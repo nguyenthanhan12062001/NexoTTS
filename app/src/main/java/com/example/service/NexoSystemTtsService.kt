@@ -7,6 +7,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
 import com.example.NexoTtsApplication
 import com.nexo.tts.core.data.ModelCatalog
+import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.LocalAccelerationPolicy
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.nativetts.NativeAudioSink
@@ -38,13 +39,15 @@ class NexoSystemTtsService : TextToSpeechService() {
   override fun onStop() {
     stopped = true
     NativeTtsBridge.nativeCancel()
+    val app = applicationContext as? NexoTtsApplication
+    app?.container?.inferenceExecutor?.cancelCurrent()
   }
 
   override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
     if (request == null || callback == null) return
     stopped = false
     val text = request.charSequenceText?.toString().orEmpty().trim()
-    if (text.isEmpty() || !NativeTtsBridge.isLibraryLoaded) {
+    if (text.isEmpty()) {
       callback.done()
       return
     }
@@ -52,9 +55,10 @@ class NexoSystemTtsService : TextToSpeechService() {
     val app = applicationContext as NexoTtsApplication
     val container = app.container
     val settings = runBlocking { container.settingsRepository.settings.first() }
-    val voice = ModelCatalog.allVoices()
-      .firstOrNull { !it.isOnline && it.id == settings.selectedVoiceId }
-      ?: ModelCatalog.allVoices().firstOrNull { !it.isOnline && container.modelRepository.isModelInstalled(it.modelId) }
+    val allOffline = (ModelCatalog.allVoices() + container.modelRepository.listClonedVoices())
+      .filter { !it.isOnline }
+    val voice = allOffline.firstOrNull { it.id == settings.selectedVoiceId }
+      ?: allOffline.firstOrNull { container.modelRepository.isModelInstalled(it.modelId) }
 
     if (voice == null) {
       callback.error()
@@ -71,9 +75,53 @@ class NexoSystemTtsService : TextToSpeechService() {
       return
     }
 
+    val speed = (request.speechRate / 100.0f).coerceIn(0.5f, 2.0f)
+
+    if (modelSpec.engine == EngineType.VIENEU_NANO) {
+      val rate = modelSpec.sampleRateHz
+      callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
+      val nanoParams = settings.synthesisParams.copy(
+        speed = speed,
+        speakerId = voice.speakerId,
+        voicePresetKey = voice.presetKey ?: settings.synthesisParams.voicePresetKey,
+      )
+      val res = runCatching {
+        runBlocking {
+          container.inferenceExecutor.synthesizeVieNeuForSystemService(
+            text = text,
+            paths = paths,
+            params = nanoParams,
+          ) { samples, _ ->
+            if (stopped) return@synthesizeVieNeuForSystemService false
+            val pcmBytes = ByteArray(samples.size * 2)
+            val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+            val vol = nanoParams.volume
+            for (s in samples) {
+              bb.putShort(((s * vol).coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+            }
+            val maxChunk = callback.maxBufferSize
+            var offset = 0
+            while (offset < pcmBytes.size && !stopped) {
+              val len = minOf(maxChunk, pcmBytes.size - offset)
+              callback.audioAvailable(pcmBytes, offset, len)
+              offset += len
+            }
+            !stopped
+          }
+        }
+      }
+      if (res.isFailure) callback.error() else callback.done()
+      return
+    }
+
+    if (!NativeTtsBridge.isLibraryLoaded) {
+      callback.error()
+      return
+    }
+
     NativeTtsBridge.nativeBeginSession()
     val hw = NativeTtsBridge.probeHardware(applicationContext)
-    val useGpu = modelSpec.engine == com.nexo.tts.core.model.EngineType.VIENEU_TURBO &&
+    val useGpu = modelSpec.engine == EngineType.VIENEU_TURBO &&
       LocalAccelerationPolicy.useGpu(settings.accelerationBackend, hw, modelSpec.engine)
     val initialized = NativeTtsBridge.nativeInitModel(
       engineKind = NativeTtsBridge.engineOrdinal(modelSpec.engine),
@@ -108,7 +156,6 @@ class NexoSystemTtsService : TextToSpeechService() {
 
     val rate = modelSpec.sampleRateHz
     callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
-    val speed = (request.speechRate / 100.0f).coerceIn(0.5f, 2.0f)
     val chunks = TextChunker.splitIntoChunks(text, languageCode = modelSpec.languageCode)
 
     for (chunk in chunks) {

@@ -56,7 +56,7 @@ class ModelRepository(private val context: Context) {
     val okFile = File(dir, ".installed.ok")
     if (!okFile.isFile) return false
     return spec.files.all { file ->
-      File(dir, file.relativePath).let { it.isFile && it.length() > 0L }
+      file.optional || File(dir, file.relativePath).let { it.isFile && it.length() > 0L }
     }
   }
 
@@ -67,21 +67,35 @@ class ModelRepository(private val context: Context) {
     if (!dir.isDirectory) return null
 
     val sortedFiles = dir.listFiles()?.sortedBy { it.name }.orEmpty()
-    val expectedPrimary = spec.files
-      .map { it.relativePath }
-      .firstOrNull { (it.endsWith(".onnx") && !it.contains("codec")) || it.endsWith(".gguf") }
-      ?.let { File(dir, it) }
-      ?.takeIf { it.isFile && it.length() > 0L }
+    val expectedPrimary = if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_NANO) {
+      File(dir, "text_encoder.onnx").takeIf { it.isFile && it.length() > 0L }
+    } else {
+      spec.files
+        .map { it.relativePath }
+        .firstOrNull { (it.endsWith(".onnx") && !it.contains("codec")) || it.endsWith(".gguf") }
+        ?.let { File(dir, it) }
+        ?.takeIf { it.isFile && it.length() > 0L }
+    }
 
     val modelFile = expectedPrimary ?: sortedFiles.firstOrNull {
       it.isFile && ((it.name.endsWith(".onnx") && !it.name.contains("codec")) || it.name.endsWith(".gguf"))
     } ?: return null
 
-    val tokens = EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+    val tokens = if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER ||
+      spec.engine == com.nexo.tts.core.model.EngineType.KOKORO
+    ) {
+      EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+    } else {
+      null
+    }
     val lexiconFiles = sortedFiles.filter { it.isFile && it.name.startsWith("lexicon") && it.name.endsWith(".txt") && it.length() > 0L }
     val lexicon = lexiconFiles.firstOrNull()
     val lexiconSpec = lexiconFiles.takeIf { it.isNotEmpty() }?.joinToString(",") { it.absolutePath }
-    val voices = File(dir, "voices.bin").takeIf { it.isFile && it.length() > 0L }
+    val voices = if (spec.engine == com.nexo.tts.core.model.EngineType.VIENEU_NANO) {
+      File(dir, "voices_v3_nano.json").takeIf { it.isFile && it.length() > 0L }
+    } else {
+      File(dir, "voices.bin").takeIf { it.isFile && it.length() > 0L }
+    }
     val globalEspeak = File(context.filesDir, "espeak-ng-data")
     val localEspeak = File(dir, "espeak-ng-data")
     val espeak = when {
@@ -185,7 +199,30 @@ class ModelRepository(private val context: Context) {
   }
 
   fun listVoiceCloningSamples(): List<File> {
-    return voiceCloningRefDir().listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    return voiceCloningRefDir().listFiles()?.filter { it.isFile && !it.name.endsWith(com.nexo.tts.core.nativetts.VieNeuVoiceStore.CLONE_FILE_SUFFIX) }?.sortedByDescending { it.lastModified() } ?: emptyList()
+  }
+
+  fun listClonedVoices(): List<com.nexo.tts.core.model.VoiceProfile> {
+    return com.nexo.tts.core.nativetts.VieNeuVoiceStore.listClonedVoices(voiceCloningRefDir()).map { rec ->
+      com.nexo.tts.core.model.VoiceProfile(
+        id = "clone_${rec.id}",
+        modelId = "vieneu-v3-nano",
+        name = "${rec.name} (Clone)",
+        languageCode = "vi",
+        languageLabel = "Tiếng Việt · Clone",
+        gender = rec.gender,
+        styleTag = rec.description.ifBlank { "Voice Cloning · Offline" },
+        engine = com.nexo.tts.core.model.EngineType.VIENEU_NANO,
+        speakerId = 0,
+        isOnline = false,
+        presetKey = "clone:${rec.id}",
+        isCloned = true,
+      )
+    }
+  }
+
+  suspend fun deleteClonedVoice(voiceId: String): Boolean = withContext(Dispatchers.IO) {
+    com.nexo.tts.core.nativetts.VieNeuVoiceStore.deleteClonedVoice(voiceCloningRefDir(), voiceId)
   }
 
   private fun queryDisplayName(uri: Uri): String? {

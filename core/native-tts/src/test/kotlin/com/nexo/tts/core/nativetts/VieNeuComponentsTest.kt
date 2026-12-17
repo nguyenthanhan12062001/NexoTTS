@@ -1,0 +1,280 @@
+package com.nexo.tts.core.nativetts
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VieNeuComponentsTest {
+
+  @Test
+  fun `npzArchive parses NPY v1 float32 and NPY v2 float16 inside ZIP`() {
+    val tmpZip = File.createTempFile("vieneu_const_test_", ".npz")
+    try {
+      val f32Bytes = buildNpyV1Float32(floatArrayOf(0.25f, -1.5f, 3.75f), "(3,)")
+      val f16Bytes = buildNpyV2Float16(
+        shortArrayOf(0x3C00.toShort(), 0xC000.toShort()), // 1.0f, -2.0f
+        "(1, 2)",
+      )
+
+      ZipOutputStream(tmpZip.outputStream()).use { zos ->
+        zos.putNextEntry(ZipEntry("latent_scale.npy"))
+        zos.write(f32Bytes)
+        zos.closeEntry()
+        zos.putNextEntry(ZipEntry("half_vec.npy"))
+        zos.write(f16Bytes)
+        zos.closeEntry()
+      }
+
+      val arrays = NpzArchive.readFloatArrays(tmpZip)
+      assertEquals(2, arrays.size)
+
+      val scale = arrays["latent_scale"]!!
+      assertEquals(listOf(3L), scale.shape.toList())
+      assertEquals(0.25f, scale.data[0], 1e-6f)
+      assertEquals(-1.5f, scale.data[1], 1e-6f)
+      assertEquals(3.75f, scale.data[2], 1e-6f)
+
+      val half = arrays["half_vec"]!!
+      assertEquals(listOf(1L, 2L), half.shape.toList())
+      assertEquals(1.0f, half.data[0], 1e-3f)
+      assertEquals(-2.0f, half.data[1], 1e-3f)
+    } finally {
+      tmpZip.delete()
+    }
+  }
+
+  @Test
+  fun `seapPhonemeDict resolves merged, common, and v2 section entries`() {
+    val dictBytes = buildSyntheticSeapV2(
+      merged = listOf("cam" to "kˈaːm1", "hello" to "<en>həloʊ"),
+      common = listOf("anh" to ("ˈaːɲ1" to "æn")),
+      thEntries = listOf("สวัสดี" to "sawaddi"),
+    )
+    val dict = SeapPhonemeDict.fromBytes(dictBytes)
+    assertEquals(2, dict.version)
+    assertEquals("kˈaːm1", dict.lookupMerged("cam"))
+    assertEquals("<en>həloʊ", dict.lookupMerged("hello"))
+    assertNull(dict.lookupMerged("missing"))
+
+    val common = dict.lookupCommon("anh")
+    assertNotNull(common)
+    assertEquals("ˈaːɲ1" to "æn", common)
+
+    assertEquals("sawaddi", dict.lookupSection(SeapPhonemeDict.SECTION_TH, "สวัสดี"))
+    assertTrue(dict.hasEnglish("hello"))
+    assertTrue(dict.hasEnglish("anh"))
+    assertFalse(dict.hasEnglish("cam"))
+  }
+
+  @Test
+  fun `vieNeuChunker splits sentences quote-aware and preserves emotion tags and en spans`() {
+    val input = "[chuckle] Ông ấy nói: \"Hôm nay trời 25°C, họp lúc 9h30.\" Còn <en>AI Studio</en> hoạt động rất mượt!\n\nĐoạn hai ngắn."
+    val plan = VieNeuChunker.normalizeToChunksWithGaps(input, maxChars = 140, minChunkChars = 10)
+
+    assertTrue(plan.chunks.size >= 2)
+    assertTrue(plan.chunks.first().contains("<|emotion_1|>"))
+    assertTrue(plan.chunks.any { it.contains("<en>AI Studio</en>") })
+    assertTrue(plan.chunks.any { it.contains("chín giờ ba mươi phút") })
+    assertTrue(plan.gaps.contains(VieNeuGapType.PARA))
+    assertEquals(plan.chunks.size - 1, plan.gaps.size)
+  }
+
+  @Test
+  fun `bluesteinFft roundtrips N=1680 signal accurately`() {
+    val n = OnnxDenoiserRunner.N_FFT
+    val fft = BluesteinFft(n)
+    val input = DoubleArray(n) { k ->
+      0.6 * sin(2.0 * PI * 7.0 * k / n) + 0.35 * sin(2.0 * PI * 43.0 * k / n + 0.4)
+    }
+    val re = DoubleArray(fft.halfBins)
+    val im = DoubleArray(fft.halfBins)
+    val reconstructed = DoubleArray(n)
+
+    fft.rfft(input, re, im)
+    fft.irfft(re, im, reconstructed)
+
+    var maxErr = 0.0
+    for (i in 0 until n) {
+      val err = abs(input[i] - reconstructed[i])
+      if (err > maxErr) maxErr = err
+    }
+    assertTrue("Expected Bluestein FFT roundtrip maxErr < 1e-8, got $maxErr", maxErr < 1e-8)
+  }
+
+  @Test
+  fun `kaldiFbank outputs expected 80-mel frames with zero mean normalization`() {
+    val sr = KaldiFbank.SAMPLE_RATE
+    val wav = FloatArray(sr) { i ->
+      (0.25 * sin(2.0 * PI * 220.0 * i / sr)).toFloat()
+    }
+    val (flat, frames) = KaldiFbank.extractSpeakerFbank(wav, sr, meanNorm = true)
+    assertEquals(98, frames)
+    assertEquals(98 * KaldiFbank.NUM_MELS, flat.size)
+    assertTrue(flat.all { it.isFinite() })
+
+    for (m in 0 until KaldiFbank.NUM_MELS) {
+      var sum = 0.0
+      for (f in 0 until frames) {
+        sum += flat[f * KaldiFbank.NUM_MELS + m]
+      }
+      assertEquals(0.0, sum / frames, 1e-4)
+    }
+  }
+
+  @Test
+  fun `vieNeuVoiceStore persists, lists, loads, and deletes cloned voices`() {
+    val dir = File(System.getProperty("java.io.tmpdir"), "nexo_clone_test_${System.nanoTime()}")
+    try {
+      val spk = FloatArray(VieNeuVoiceStore.SPEAKER_EMB_DIM) { (it % 7) * 0.1f }
+      val style = FloatArray(VieNeuVoiceStore.STYLE_LEN * VieNeuVoiceStore.STYLE_DIM) { (it % 11) * 0.05f }
+
+      val saved = VieNeuVoiceStore.saveClonedVoice(
+        cloningDir = dir,
+        name = "Giọng Test",
+        gender = "Nữ",
+        speakerEmb = spk,
+        styleTokens = style,
+      )
+      val listed = VieNeuVoiceStore.listClonedVoices(dir)
+      assertEquals(1, listed.size)
+      assertEquals(saved.id, listed.first().id)
+
+      val loaded = VieNeuVoiceStore.loadClonedVoice(dir, "clone:${saved.id}")
+      assertNotNull(loaded)
+      assertEquals("Giọng Test", loaded!!.name)
+      assertEquals(spk.size, loaded.speakerEmb.size)
+      assertEquals(style.size, loaded.styleTokens.size)
+      assertEquals(spk[10], loaded.speakerEmb[10], 1e-5f)
+
+      assertTrue(VieNeuVoiceStore.deleteClonedVoice(dir, "clone_${saved.id}"))
+      assertTrue(VieNeuVoiceStore.listClonedVoices(dir).isEmpty())
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  private fun buildNpyV1Float32(values: FloatArray, shapeTuple: String): ByteArray {
+    val rawHeader = "{'descr': '<f4', 'fortran_order': False, 'shape': $shapeTuple, }"
+    val padLen = (16 - ((10 + rawHeader.length + 1) % 16)) % 16
+    val header = rawHeader + " ".repeat(padLen) + "\n"
+    val headerBytes = header.toByteArray(Charsets.ISO_8859_1)
+    val bb = ByteBuffer.allocate(10 + headerBytes.size + values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+    bb.put(0x93.toByte())
+    bb.put("NUMPY".toByteArray(Charsets.US_ASCII))
+    bb.put(1)
+    bb.put(0)
+    bb.putShort(headerBytes.size.toShort())
+    bb.put(headerBytes)
+    for (v in values) bb.putFloat(v)
+    return bb.array()
+  }
+
+  private fun buildNpyV2Float16(halfBits: ShortArray, shapeTuple: String): ByteArray {
+    val rawHeader = "{'descr': '<f2', 'fortran_order': False, 'shape': $shapeTuple, }"
+    val padLen = (16 - ((12 + rawHeader.length + 1) % 16)) % 16
+    val header = rawHeader + " ".repeat(padLen) + "\n"
+    val headerBytes = header.toByteArray(Charsets.ISO_8859_1)
+    val bb = ByteBuffer.allocate(12 + headerBytes.size + halfBits.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+    bb.put(0x93.toByte())
+    bb.put("NUMPY".toByteArray(Charsets.US_ASCII))
+    bb.put(2)
+    bb.put(0)
+    bb.putInt(headerBytes.size)
+    bb.put(headerBytes)
+    for (h in halfBits) bb.putShort(h)
+    return bb.array()
+  }
+
+  private fun buildSyntheticSeapV2(
+    merged: List<Pair<String, String>>,
+    common: List<Pair<String, Pair<String, String>>>,
+    thEntries: List<Pair<String, String>>,
+  ): ByteArray {
+    val strings = ArrayList<String>()
+    val idOf = LinkedHashMap<String, Int>()
+    fun intern(s: String): Int = idOf.getOrPut(s) { strings.size.also { strings.add(s) } }
+
+    val sortedMerged = merged.sortedWith { a, b -> compareUtf8(a.first, b.first) }
+      .map { intern(it.first) to intern(it.second) }
+    val sortedCommon = common.sortedWith { a, b -> compareUtf8(a.first, b.first) }
+      .map { Triple(intern(it.first), intern(it.second.first), intern(it.second.second)) }
+    val sortedTh = thEntries.sortedWith { a, b -> compareUtf8(a.first, b.first) }
+      .map { intern(it.first) to intern(it.second) }
+
+    val stringTable = ByteArrayOutputStream()
+    val offsets = IntArray(strings.size)
+    for ((i, s) in strings.withIndex()) {
+      offsets[i] = stringTable.size()
+      stringTable.write(s.toByteArray(Charsets.UTF_8))
+      stringTable.write(0)
+    }
+
+    val headerSize = 48
+    val stringBase = headerSize
+    val stringTableBytes = stringTable.toByteArray()
+    val stringOffsetsPos = stringBase + stringTableBytes.size
+    val mergedPos = stringOffsetsPos + strings.size * 4
+    val commonPos = mergedPos + sortedMerged.size * 8
+    val thPos = commonPos + sortedCommon.size * 12
+    val sectionsPos = thPos + sortedTh.size * 8
+    val totalSize = sectionsPos + 12
+
+    val bb = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN)
+    bb.put("SEAP".toByteArray(Charsets.US_ASCII))
+    bb.putInt(2)
+    bb.putInt(strings.size)
+    bb.putInt(sortedMerged.size)
+    bb.putInt(sortedCommon.size)
+    bb.putInt(stringOffsetsPos)
+    bb.putInt(mergedPos)
+    bb.putInt(commonPos)
+    bb.putInt(1) // section_count
+    bb.putInt(sectionsPos)
+    bb.putInt(0)
+    bb.putInt(0)
+
+    bb.put(stringTableBytes)
+    for (off in offsets) bb.putInt(off)
+    for ((w, p) in sortedMerged) {
+      bb.putInt(w)
+      bb.putInt(p)
+    }
+    for ((w, vi, en) in sortedCommon) {
+      bb.putInt(w)
+      bb.putInt(vi)
+      bb.putInt(en)
+    }
+    for ((w, p) in sortedTh) {
+      bb.putInt(w)
+      bb.putInt(p)
+    }
+    bb.putInt(SeapPhonemeDict.SECTION_TH)
+    bb.putInt(sortedTh.size)
+    bb.putInt(thPos)
+
+    return bb.array()
+  }
+
+  private fun compareUtf8(a: String, b: String): Int {
+    val ab = a.toByteArray(Charsets.UTF_8)
+    val bb = b.toByteArray(Charsets.UTF_8)
+    val min = minOf(ab.size, bb.size)
+    for (i in 0 until min) {
+      val d = (ab[i].toInt() and 0xFF) - (bb[i].toInt() and 0xFF)
+      if (d != 0) return d
+    }
+    return ab.size - bb.size
+  }
+}

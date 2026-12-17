@@ -1,5 +1,6 @@
 package com.nexo.tts.feature.studio
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexo.tts.core.data.LibraryRepository
@@ -40,10 +41,12 @@ data class StudioUiState(
   val synthesisState: SynthesisState = SynthesisState.Ready,
   val playback: PlaybackUiState = PlaybackUiState(),
   val availableVoices: List<VoiceProfile> = ModelCatalog.allVoices(),
+  val clonedVoices: List<VoiceProfile> = emptyList(),
   val maxSpeakerId: Int = 0,
   val modelStates: Map<String, ModelInstallState> = emptyMap(),
   val favoriteVoiceIds: Set<String> = emptySet(),
   val cloningSamples: List<File> = emptyList(),
+  val isEnrollingVoice: Boolean = false,
   val lastGeneratedSavedToLibrary: Boolean = true,
   val snackbarMessage: String? = null,
 )
@@ -62,27 +65,46 @@ class StudioViewModel(
   private val synthesisFlow = MutableStateFlow<SynthesisState>(SynthesisState.Ready)
   private val savedFlagFlow = MutableStateFlow(true)
   private val cloningSamplesFlow = MutableStateFlow(modelRepository.listVoiceCloningSamples())
+  private val clonedVoicesFlow = MutableStateFlow(modelRepository.listClonedVoices())
+  private val isEnrollingVoiceFlow = MutableStateFlow(false)
   private val snackbarFlow = MutableStateFlow<String?>(null)
   private var draftLoaded = false
   private var activeJob: Job? = null
   private var latestSettings = UserSettings()
 
-  val uiState: StateFlow<StudioUiState> = combine(
+  private val primaryStateFlow = combine(
     textFlow,
     settingsRepository.settings,
     modelRepository.observeModels(),
     synthesisFlow,
     audioPlayer.state,
   ) { text, settings, models, synth, playback ->
+    PrimaryFlows(text, settings, models, synth, playback)
+  }
+
+  private val cloningUiFlow = combine(
+    clonedVoicesFlow,
+    cloningSamplesFlow,
+    isEnrollingVoiceFlow,
+    savedFlagFlow,
+    snackbarFlow,
+  ) { clonedVoices, samples, enrolling, savedFlag, snackbar ->
+    CloningFlows(clonedVoices, samples, enrolling, savedFlag, snackbar)
+  }
+
+  val uiState: StateFlow<StudioUiState> = combine(primaryStateFlow, cloningUiFlow) { primary, clone ->
+    val settings = primary.settings
     latestSettings = settings
-    if (!draftLoaded && settings.autoSaveDraft && settings.draftText.isNotBlank() && text.isEmpty()) {
+    if (!draftLoaded && settings.autoSaveDraft && settings.draftText.isNotBlank() && primary.text.isEmpty()) {
       draftLoaded = true
       textFlow.value = settings.draftText
     } else {
       draftLoaded = true
     }
 
-    val voices = ModelCatalog.allVoices().map { it.copy(isFavorite = it.id in settings.favoriteVoiceIds) }
+    val clonedMapped = clone.clonedVoices.map { it.copy(isFavorite = it.id in settings.favoriteVoiceIds) }
+    val catalogMapped = ModelCatalog.allVoices().map { it.copy(isFavorite = it.id in settings.favoriteVoiceIds) }
+    val voices = clonedMapped + catalogMapped
     val pool = voices.filter { it.isOnline == settings.isOnlineMode }
     val selected = pool.firstOrNull { it.id == settings.selectedVoiceId }
       ?: pool.firstOrNull()
@@ -100,15 +122,17 @@ class StudioViewModel(
       isOnlineMode = settings.isOnlineMode,
       selectedVoice = selected,
       params = settings.synthesisParams,
-      synthesisState = synth,
-      playback = playback,
+      synthesisState = primary.synth,
+      playback = primary.playback,
       availableVoices = voices,
+      clonedVoices = clonedMapped,
       maxSpeakerId = activeMaxSpeakerId,
-      modelStates = models.associateBy { it.spec.id },
+      modelStates = primary.models.associateBy { it.spec.id },
       favoriteVoiceIds = settings.favoriteVoiceIds,
-      cloningSamples = cloningSamplesFlow.value,
-      lastGeneratedSavedToLibrary = savedFlagFlow.value,
-      snackbarMessage = snackbarFlow.value,
+      cloningSamples = clone.samples,
+      isEnrollingVoice = clone.enrolling,
+      lastGeneratedSavedToLibrary = clone.savedFlag,
+      snackbarMessage = clone.snackbar,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StudioUiState())
 
@@ -127,7 +151,12 @@ class StudioViewModel(
   fun onSelectVoice(voice: VoiceProfile) {
     viewModelScope.launch {
       settingsRepository.setSelectedVoice(voice.id)
-      settingsRepository.setSynthesisParams(latestSettings.synthesisParams.copy(speakerId = voice.speakerId))
+      settingsRepository.setSynthesisParams(
+        latestSettings.synthesisParams.copy(
+          speakerId = voice.speakerId,
+          voicePresetKey = voice.presetKey,
+        ),
+      )
     }
   }
 
@@ -141,6 +170,67 @@ class StudioViewModel(
 
   fun refreshCloningSamples() {
     cloningSamplesFlow.value = modelRepository.listVoiceCloningSamples()
+    clonedVoicesFlow.value = modelRepository.listClonedVoices()
+  }
+
+  fun enrollClonedVoice(
+    voiceName: String,
+    gender: String,
+    audioUri: Uri,
+    denoise: Boolean,
+    successTemplate: String,
+    missingModelMessage: String,
+  ) {
+    val cleanName = voiceName.trim()
+    if (cleanName.isEmpty()) return
+    val paths = modelRepository.resolvePaths("vieneu-v3-nano")
+    if (paths == null || !modelRepository.isModelInstalled("vieneu-v3-nano")) {
+      snackbarFlow.value = missingModelMessage
+      return
+    }
+    viewModelScope.launch {
+      isEnrollingVoiceFlow.value = true
+      try {
+        val record = inferenceExecutor.enrollVieNeuVoice(
+          modelDir = paths.modelDir,
+          audioUri = audioUri,
+          voiceName = cleanName,
+          gender = gender,
+          denoise = denoise,
+          cloningDir = modelRepository.voiceCloningRefDir(),
+        )
+        val refreshed = modelRepository.listClonedVoices()
+        clonedVoicesFlow.value = refreshed
+        val newVoiceId = "clone_${record.id}"
+        settingsRepository.setOnlineMode(false)
+        settingsRepository.setSelectedVoice(newVoiceId)
+        settingsRepository.setSynthesisParams(
+          latestSettings.synthesisParams.copy(
+            speakerId = 0,
+            voicePresetKey = "clone:${record.id}",
+          ),
+        )
+        snackbarFlow.value = String.format(successTemplate, record.name)
+      } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
+        snackbarFlow.value = t.message ?: "Voice cloning failed."
+      } finally {
+        isEnrollingVoiceFlow.value = false
+      }
+    }
+  }
+
+  fun deleteClonedVoice(voice: VoiceProfile) {
+    viewModelScope.launch {
+      modelRepository.deleteClonedVoice(voice.id)
+      val refreshed = modelRepository.listClonedVoices()
+      clonedVoicesFlow.value = refreshed
+      if (latestSettings.selectedVoiceId == voice.id) {
+        val fallback = ModelCatalog.allVoices().firstOrNull { it.modelId == "vieneu-v3-nano" }
+          ?: ModelCatalog.allVoices().first()
+        onSelectVoice(fallback)
+      }
+    }
   }
 
   fun generateSpeech(sampleTextOverride: String? = null) {
@@ -214,6 +304,7 @@ class StudioViewModel(
 
           val clampedParams = state.params.copy(
             speakerId = state.params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+            voicePresetKey = state.selectedVoice.presetKey ?: state.params.voicePresetKey,
           )
           val output = inferenceExecutor.synthesizeToWav(
             text = inputText,
@@ -296,3 +387,19 @@ class StudioViewModel(
     snackbarFlow.value = null
   }
 }
+
+private data class PrimaryFlows(
+  val text: String,
+  val settings: UserSettings,
+  val models: List<ModelInstallState>,
+  val synth: SynthesisState,
+  val playback: PlaybackUiState,
+)
+
+private data class CloningFlows(
+  val clonedVoices: List<VoiceProfile>,
+  val samples: List<File>,
+  val enrolling: Boolean,
+  val savedFlag: Boolean,
+  val snackbar: String?,
+)

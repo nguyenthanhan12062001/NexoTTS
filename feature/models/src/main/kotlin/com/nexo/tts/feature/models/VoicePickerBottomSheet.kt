@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -57,6 +58,7 @@ fun VoicePickerBottomSheet(
   onOpenModels: () -> Unit,
   onOpenOnlineConfig: () -> Unit,
   onDismiss: () -> Unit,
+  onDeleteClonedVoice: ((VoiceProfile) -> Unit)? = null,
 ) {
   var search by remember { mutableStateOf("") }
   var filter by remember { mutableStateOf(VoiceGenderFilter.ALL) }
@@ -179,6 +181,19 @@ fun VoicePickerBottomSheet(
               } else {
                 OutlinedButton(onClick = { onPreviewVoice(voice) }) {
                   Text(stringResource(R.string.studio_preview_voice))
+                }
+              }
+
+              if (voice.isCloned && onDeleteClonedVoice != null) {
+                IconButton(
+                  onClick = { onDeleteClonedVoice(voice) },
+                  modifier = Modifier.testTag("voice_picker_delete_${voice.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = stringResource(R.string.action_delete),
+                    tint = MaterialTheme.colorScheme.error,
+                  )
                 }
               }
 

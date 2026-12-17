@@ -2,6 +2,7 @@ package com.nexo.tts.feature.studio
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -111,6 +112,8 @@ fun StudioScreen(
   var controlsExpanded by rememberSaveable { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
   var showReplaceConfirm by remember { mutableStateOf(false) }
+  var pendingCloneUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingCloneInitialName by remember { mutableStateOf("") }
 
   val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) {
@@ -123,6 +126,22 @@ fun StudioScreen(
         if (!loaded.isNullOrBlank()) {
           viewModel.onTextChanged(loaded)
         }
+      }
+    }
+  }
+
+  val cloneAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    if (uri != null) {
+      scope.launch {
+        val displayName = withContext(Dispatchers.IO) {
+          runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+              if (c.moveToFirst()) c.getString(0) else null
+            }
+          }.getOrNull()
+        }
+        pendingCloneInitialName = displayName?.substringBeforeLast('.')?.take(28).orEmpty()
+        pendingCloneUri = uri
       }
     }
   }
@@ -397,6 +416,19 @@ fun StudioScreen(
                 )
               }
 
+              if (state.selectedVoice.engine == EngineType.VIENEU_NANO) {
+                VieNeuNanoControls(
+                  params = state.params,
+                  clonedVoices = state.clonedVoices,
+                  selectedVoiceId = state.selectedVoice.id,
+                  isEnrollingVoice = state.isEnrollingVoice,
+                  onUpdateParams = viewModel::onUpdateParams,
+                  onPickAudioForCloning = { cloneAudioPicker.launch(arrayOf("audio/*")) },
+                  onSelectClonedVoice = viewModel::onSelectVoice,
+                  onDeleteClonedVoice = viewModel::deleteClonedVoice,
+                )
+              }
+
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                   onClick = {
@@ -409,7 +441,12 @@ fun StudioScreen(
                 }
                 TextButton(
                   onClick = {
-                    viewModel.onUpdateParams(TtsSynthesisParams(speakerId = state.selectedVoice.speakerId))
+                    viewModel.onUpdateParams(
+                      TtsSynthesisParams(
+                        speakerId = state.selectedVoice.speakerId,
+                        voicePresetKey = state.selectedVoice.presetKey,
+                      ),
+                    )
                   },
                 ) {
                   Text(stringResource(R.string.action_reset))
@@ -573,6 +610,27 @@ fun StudioScreen(
       },
       dismissButton = {
         TextButton(onClick = { showReplaceConfirm = false }) { Text(stringResource(R.string.action_cancel)) }
+      },
+    )
+  }
+
+  val enrollSuccessTemplate = stringResource(R.string.clone_enrolled_notice)
+  val enrollMissingModelMessage = stringResource(R.string.clone_missing_model_notice)
+  val cloneUri = pendingCloneUri
+  if (cloneUri != null) {
+    EnrollClonedVoiceDialog(
+      initialName = pendingCloneInitialName,
+      onDismiss = { pendingCloneUri = null },
+      onConfirm = { name, gender, denoise ->
+        pendingCloneUri = null
+        viewModel.enrollClonedVoice(
+          voiceName = name,
+          gender = gender,
+          audioUri = cloneUri,
+          denoise = denoise,
+          successTemplate = enrollSuccessTemplate,
+          missingModelMessage = enrollMissingModelMessage,
+        )
       },
     )
   }

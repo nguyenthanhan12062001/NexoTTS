@@ -321,6 +321,7 @@ private fun NexoTtsAppRoot(
       onOpenModels = { navController.navigate(RouteModels) },
       onOpenOnlineConfig = { navController.navigate(RouteOnlineConfig) },
       onDismiss = { showVoicePicker = false },
+      onDeleteClonedVoice = studioVm::deleteClonedVoice,
     )
   }
 }
