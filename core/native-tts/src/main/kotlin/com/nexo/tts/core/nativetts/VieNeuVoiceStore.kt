@@ -164,12 +164,23 @@ object VieNeuVoiceStore {
       }
     }
 
-    VieNeuVoiceStore::class.java.classLoader
+    val stream = VieNeuVoiceStore::class.java.classLoader
       ?.getResourceAsStream(BUNDLED_TURBO_VOICES_RESOURCE)
-      ?.use { stream ->
-        val raw = stream.bufferedReader(Charsets.UTF_8).readText()
-        runCatching { json.decodeFromString<VoicesJsonRoot>(raw) }.getOrNull()?.let(::ingest)
+      ?: run {
+        listOf(
+          File("src/main/resources/$BUNDLED_TURBO_VOICES_RESOURCE"),
+          File("core/native-tts/src/main/resources/$BUNDLED_TURBO_VOICES_RESOURCE"),
+          File("/app/applet/core/native-tts/src/main/resources/$BUNDLED_TURBO_VOICES_RESOURCE"),
+          File("src/test/resources/$BUNDLED_TURBO_VOICES_RESOURCE"),
+          File("core/native-tts/src/test/resources/$BUNDLED_TURBO_VOICES_RESOURCE"),
+          File("$BUNDLED_TURBO_VOICES_RESOURCE"),
+        ).firstOrNull { it.isFile }?.inputStream()
       }
+
+    stream?.use { s ->
+      val raw = s.bufferedReader(Charsets.UTF_8).readText()
+      runCatching { json.decodeFromString<VoicesJsonRoot>(raw) }.getOrNull()?.let(::ingest)
+    }
 
     if (voicesJsonFile != null && voicesJsonFile.isFile && voicesJsonFile.length() > 0L) {
       runCatching {
