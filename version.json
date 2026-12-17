@@ -9,32 +9,32 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 6,
+  "latestVersionCode": 7,
   "channels": {
     "stable": {
-      "versionName": "1.3.0",
-      "versionCode": 5,
-      "tag": "v1.3.0",
+      "versionName": "1.4.0",
+      "versionCode": 7,
+      "tag": "v1.4.0",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.3.0 adds the 65-speaker Vietnamese Piper VIVOS model, fixes and expands Kokoro US/UK voices, and adds a Studio Speaker ID selector.",
+      "updateMessage": "NexoTTS v1.4.0 introduces VieNeu-TTS v3 Nano (24kHz ONNX flow-matching) with sea-g2p phonemization and offline voice cloning.",
       "releaseNotes": [
-        "Added Piper Vietnamese Multi-Speaker (VIVOS 65 voices, 16kHz, ~28 MB) to Offline Models.",
-        "Fixed Kokoro v1.0 INT8 speaker IDs (af_heart, am_adam) and added 9 additional US/UK Kokoro voices with zero extra download.",
-        "Added Speaker ID selector (0-64 for VIVOS, 0-53 for Kokoro) in Studio Voice Adjustments with range clamping."
+        "Added VieNeu-TTS v3 Nano (48M ONNX flow-matching, 24kHz) to Offline Models with bilingual Vietnamese/English support.",
+        "Integrated sea-g2p phonemizer and text normalizer for accurate Vietnamese text conversion.",
+        "Added offline Voice Cloning (Section 4b) with x-vector speaker embedding and style token extraction."
       ]
     },
     "beta": {
-      "versionName": "1.3.0-beta.1",
-      "versionCode": 6,
-      "tag": "beta-v1.3.0-beta.1",
+      "versionName": "1.4.0-beta.1",
+      "versionCode": 7,
+      "tag": "beta-v1.4.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.3.0-beta.1 preview channel.",
+      "updateMessage": "NexoTTS v1.4.0-beta.1 preview channel with VieNeu v3 Nano & voice cloning.",
       "releaseNotes": [
-        "Multi-speaker Piper Vietnamese (VIVOS 65 voices), expanded Kokoro US/UK presets, and Studio Speaker ID selector."
+        "VieNeu-TTS v3 Nano & offline voice cloning preview."
       ]
     }
   },

@@ -2,16 +2,16 @@
 
 ## Stable Releases
 
-### 1.3.0 (code 5 · pending)
-- Added Piper Vietnamese Multi-Speaker (VIVOS 65 voices, 16kHz, ~28 MB) to Offline Models.
-- Fixed Kokoro v1.0 INT8 speaker IDs (af_heart, am_adam) and added 9 additional US/UK Kokoro voices with zero extra download.
-- Added Speaker ID selector (0-64 for VIVOS, 0-53 for Kokoro) in Studio Voice Adjustments with range clamping.
+### 1.4.0 (code 7 · pending)
+- Added VieNeu-TTS v3 Nano (48M ONNX flow-matching, 24kHz) to Offline Models with bilingual Vietnamese/English support.
+- Integrated sea-g2p phonemizer and text normalizer for accurate Vietnamese text conversion.
+- Added offline Voice Cloning (Section 4b) with x-vector speaker embedding and style token extraction.
 
 _No published releases yet._
 
 ## Beta Releases
 
-### 1.3.0-beta.1 (code 6 · pending)
-- Multi-speaker Piper Vietnamese (VIVOS 65 voices), expanded Kokoro US/UK presets, and Studio Speaker ID selector.
+### 1.4.0-beta.1 (code 7 · pending)
+- VieNeu-TTS v3 Nano & offline voice cloning preview.
 
 _No published releases yet._
