@@ -11,7 +11,7 @@ _No published releases yet._
 
 ## Beta Releases
 
-### 1.4.0-beta.1 (code 7 · pending)
+### 1.4.0-beta.1 (code 8 · pending)
 - VieNeu-TTS v3 Nano & offline voice cloning preview.
 
 _No published releases yet._

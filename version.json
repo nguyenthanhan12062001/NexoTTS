@@ -9,7 +9,7 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 7,
+  "latestVersionCode": 8,
   "channels": {
     "stable": {
       "versionName": "1.4.0",
@@ -27,7 +27,7 @@
     },
     "beta": {
       "versionName": "1.4.0-beta.1",
-      "versionCode": 7,
+      "versionCode": 8,
       "tag": "beta-v1.4.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
