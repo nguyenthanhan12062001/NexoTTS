@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "systemName": "NexoTTS Workflow Lifecycle",
-  "wfVersion": "1.0.1",
+  "wfVersion": "1.0.2",
   "wfTagPrefix": "wf-v",
   "currentTag": "wf-v1.0.0",
   "compatibleFromAppVersionCode": 1,
@@ -53,6 +53,13 @@
       "changeType": "patch",
       "compatible": true,
       "summary": "Replace android-actions/setup-android@v3 with direct cmdline-tools sdkmanager setup to eliminate legacy 'tools' package lookup failure."
+    },
+    {
+      "wfVersion": "1.0.2",
+      "tag": "wf-v1.0.0",
+      "changeType": "patch",
+      "compatible": true,
+      "summary": "Switch CI JDK default to 21 to satisfy Robolectric SDK 36 sandbox requirements."
     }
   ]
 }

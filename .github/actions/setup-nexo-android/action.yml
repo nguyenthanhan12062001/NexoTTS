@@ -3,9 +3,9 @@ description: "Configures JDK 17, Gradle, Android SDK 36, NDK, CMake, and Vulkan 
 
 inputs:
   java-version:
-    description: "JDK major version matching AGP 9.1.1 requirements"
+    description: "JDK major version matching AGP 9.1.1 and Robolectric SDK 36 requirements"
     required: false
-    default: "17"
+    default: "21"
   ndk-version:
     description: "Android NDK version"
     required: false
