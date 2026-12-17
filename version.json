@@ -9,33 +9,31 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 4,
+  "latestVersionCode": 6,
   "channels": {
     "stable": {
-      "versionName": "1.1.0",
-      "versionCode": 3,
-      "tag": "v1.1.0",
+      "versionName": "1.1.1",
+      "versionCode": 5,
+      "tag": "v1.1.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.1.0 stable release with robust startup lifecycle handling, Vulkan hardware hardening, and bug fixes.",
+      "updateMessage": "NexoTTS v1.1.1 stable release with corrected Piper .onnx.json token resolution and enhanced espeak-ng-data management.",
       "releaseNotes": [
-        "Fixed launch crash caused by ContextWrapper configuration override and LocalActivityResultRegistryOwner resolution.",
-        "Hardened native C++ Vulkan capability probing and exception handling against driver crashes.",
-        "Integrated lazy WorkManager initialization and improved robust audio file sharing and export workflows."
+        "Fixed Piper TTS session initialization by correctly resolving .onnx.json as tokens configuration.",
+        "Automated espeak-ng-data provisioning and robust LFS binary download validation."
       ]
     },
     "beta": {
-      "versionName": "1.1.0-beta.1",
-      "versionCode": 4,
-      "tag": "beta-v1.1.0-beta.1",
+      "versionName": "1.1.1-beta.1",
+      "versionCode": 6,
+      "tag": "beta-v1.1.1-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.1.0-beta.1 preview channel with Vulkan GPU optimizations and crash hardening.",
+      "updateMessage": "NexoTTS v1.1.1-beta.1 preview channel.",
       "releaseNotes": [
-        "Preview of hardened Vulkan hardware acceleration on compatible ARM GPUs.",
-        "Enhanced error recovery and fallback handling during offline TTS synthesis."
+        "Preview of robust offline TTS initialization and espeak-ng-data auto-unpacking."
       ]
     }
   },

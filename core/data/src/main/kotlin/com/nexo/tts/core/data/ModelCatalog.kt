@@ -14,8 +14,8 @@ object ModelCatalog {
       languageCode = "vi",
       languageLabel = "Tiếng Việt",
       description = "Fast VITS neural voice optimized for Vietnamese CPU inference.",
-      downloadSizeBytes = 64_500_000L,
-      installedSizeBytes = 73_000_000L,
+      downloadSizeBytes = 63_212_000L,
+      installedSizeBytes = 72_000_000L,
       sampleRateHz = 22050,
       supportsNoiseControl = true,
       files = listOf(
@@ -30,12 +30,6 @@ object ModelCatalog {
           downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json?download=true",
           sha256 = "",
           bytes = 12_000L,
-        ),
-        ModelArtifactFile(
-          relativePath = "tokens.txt",
-          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/tokens.txt?download=true",
-          sha256 = "",
-          bytes = 5_000L,
         ),
       ),
       defaultVoices = listOf(
@@ -59,8 +53,8 @@ object ModelCatalog {
       languageCode = "en",
       languageLabel = "English (US)",
       description = "Lightweight English VITS model for rapid offline reading.",
-      downloadSizeBytes = 64_000_000L,
-      installedSizeBytes = 71_000_000L,
+      downloadSizeBytes = 63_212_000L,
+      installedSizeBytes = 70_000_000L,
       sampleRateHz = 22050,
       supportsNoiseControl = true,
       files = listOf(
@@ -75,12 +69,6 @@ object ModelCatalog {
           downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json?download=true",
           sha256 = "",
           bytes = 12_000L,
-        ),
-        ModelArtifactFile(
-          relativePath = "tokens.txt",
-          downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/tokens.txt?download=true",
-          sha256 = "",
-          bytes = 5_000L,
         ),
       ),
       defaultVoices = listOf(
@@ -104,8 +92,8 @@ object ModelCatalog {
       languageCode = "en",
       languageLabel = "English / Multi",
       description = "Expressive StyleTTS2 multi-voice model via sherpa-onnx.",
-      downloadSizeBytes = 290_000_000L,
-      installedSizeBytes = 340_000_000L,
+      downloadSizeBytes = 235_000_000L,
+      installedSizeBytes = 330_000_000L,
       sampleRateHz = 24000,
       supportsStyleSpeaker = true,
       files = listOf(

@@ -64,6 +64,7 @@ class ModelRepository(private val context: Context) {
     } ?: return null
 
     val tokens = dir.listFiles()?.firstOrNull { it.name == "tokens.txt" }
+      ?: dir.listFiles()?.firstOrNull { it.name.endsWith(".onnx.json") }
     val lexicon = dir.listFiles()?.firstOrNull { it.name.startsWith("lexicon") && it.name.endsWith(".txt") }
     val voices = dir.listFiles()?.firstOrNull { it.name == "voices.bin" }
     val espeak = File(dir, "espeak-ng-data").takeIf { it.isDirectory }

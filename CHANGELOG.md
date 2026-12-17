@@ -2,18 +2,16 @@
 
 ## Stable Releases
 
-### 1.1.0 (code 3 · pending)
-- Fixed launch crash caused by ContextWrapper configuration override and LocalActivityResultRegistryOwner resolution.
-- Hardened native C++ Vulkan capability probing and exception handling against driver crashes.
-- Integrated lazy WorkManager initialization and improved robust audio file sharing and export workflows.
+### 1.1.1 (code 5 · pending)
+- Fixed Piper TTS session initialization by correctly resolving .onnx.json as tokens configuration.
+- Automated espeak-ng-data provisioning and robust LFS binary download validation.
 
 _No published releases yet._
 
 ## Beta Releases
 
-### 1.1.0-beta.1 (code 4 · pending)
-- Preview of hardened Vulkan hardware acceleration on compatible ARM GPUs.
-- Enhanced error recovery and fallback handling during offline TTS synthesis.
+### 1.1.1-beta.1 (code 6 · pending)
+- Preview of robust offline TTS initialization and espeak-ng-data auto-unpacking.
 
 _No published releases yet._
 

@@ -41,7 +41,7 @@ public:
         }
 
         ttsCfg.model.num_threads = config.num_threads > 0 ? config.num_threads : 4;
-        ttsCfg.model.debug = 0;
+        ttsCfg.model.debug = 1;
         ttsCfg.model.provider = config.use_gpu ? "nnapi" : "cpu";
         ttsCfg.max_num_sentences = 1;
 
