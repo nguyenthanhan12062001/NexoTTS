@@ -76,6 +76,8 @@ class StudioViewModel(
   private val audioPlayer: AudioStreamPlayer,
   private val cacheDir: File,
   private val onReaderPlaybackActiveChanged: (Boolean) -> Unit = {},
+  private val onSpeechGenerationCompleted: suspend (voiceName: String, durationMs: Long) -> Unit = { _, _ -> },
+  private val onVoiceClonedCompleted: suspend (voiceName: String) -> Unit = {},
 ) : ViewModel() {
 
   private val textFlow = MutableStateFlow("")
@@ -275,6 +277,9 @@ class StudioViewModel(
           ),
         )
         snackbarFlow.value = String.format(successTemplate, savedName)
+        if (latestSettings.completionSoundEnabled) {
+          onVoiceClonedCompleted(savedName)
+        }
       } catch (t: Throwable) {
         if (t is CancellationException) throw t
         snackbarFlow.value = t.message ?: "Voice cloning failed."
@@ -545,6 +550,12 @@ class StudioViewModel(
             elapsedMs = elapsed,
             backendUsed = provider.displayName,
           )
+          if (sampleTextOverride == null && latestSettings.completionSoundEnabled) {
+            onSpeechGenerationCompleted(state.selectedVoice.name, 0L)
+            if (latestSettings.autoPlayAfterGenerate) {
+              delay(120L)
+            }
+          }
           if (latestSettings.autoPlayAfterGenerate || sampleTextOverride != null) {
             audioPlayer.playFile(outFile.absolutePath, state.selectedVoice.name, provider.displayName)
           }
@@ -595,6 +606,12 @@ class StudioViewModel(
             elapsedMs = elapsed,
             backendUsed = output.backendUsed,
           )
+          if (sampleTextOverride == null && latestSettings.completionSoundEnabled) {
+            onSpeechGenerationCompleted(state.selectedVoice.name, output.durationMs)
+            if (latestSettings.autoPlayAfterGenerate) {
+              delay(120L)
+            }
+          }
           if (latestSettings.autoPlayAfterGenerate || sampleTextOverride != null) {
             audioPlayer.playFile(output.wavFile.absolutePath, state.selectedVoice.name, output.backendUsed)
           }
@@ -611,6 +628,7 @@ class StudioViewModel(
   fun cancelSynthesis() {
     inferenceExecutor.cancelCurrent()
     activeJob?.cancel()
+    audioPlayer.stopChime()
     synthesisFlow.value = SynthesisState.Cancelled
   }
 

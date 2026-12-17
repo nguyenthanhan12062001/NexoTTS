@@ -35,6 +35,8 @@ class ExampleRobolectricTest {
 
     composeRule.onNodeWithTag("studio_settings_button").performClick()
     composeRule.waitForIdle()
+    composeRule.onNodeWithTag("settings_completion_sound_switch").performScrollTo().assertExists()
+    composeRule.onNodeWithTag("settings_completion_sound_preview").performScrollTo().assertExists()
     composeRule.onNodeWithTag("settings_check_updates_button").performScrollTo().assertExists()
 
     composeRule.onNodeWithTag("settings_back_button").performClick()
@@ -42,6 +44,9 @@ class ExampleRobolectricTest {
     composeRule.onNodeWithTag("studio_text_input").assertExists()
 
     val context = ApplicationProvider.getApplicationContext<Context>()
+    context.resources.openRawResourceFd(com.nexo.tts.core.ui.R.raw.nexo_completion_chime).use { fd ->
+      assertTrue("Expected non-empty completion chime WAV", fd.length > 1000L)
+    }
     val libraryLabel = context.getString(com.nexo.tts.core.ui.R.string.nav_library)
     composeRule.onNodeWithText(libraryLabel).performClick()
     composeRule.waitForIdle()

@@ -39,6 +39,7 @@ class SettingsViewModel(
   private val updateRepository: UpdateRepository,
   private val inferenceExecutor: NativeInferenceExecutor,
   private val appVersionInfo: AppVersionInfo,
+  private val onPreviewCompletionSound: () -> Unit = {},
 ) : ViewModel() {
 
   private val hardwareFlow = MutableStateFlow(HardwareCapabilities())
@@ -80,6 +81,14 @@ class SettingsViewModel(
 
   fun setAutoPlay(enabled: Boolean) {
     viewModelScope.launch { settingsRepository.setAutoPlay(enabled) }
+  }
+
+  fun setCompletionSoundEnabled(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setCompletionSoundEnabled(enabled) }
+  }
+
+  fun previewCompletionSound() {
+    onPreviewCompletionSound()
   }
 
   fun setAutoSaveDraft(enabled: Boolean) {

@@ -1,9 +1,11 @@
 package com.nexo.tts.core.nativetts
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import androidx.annotation.RawRes
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlaybackUiState(
   val isPlaying: Boolean = false,
@@ -42,6 +45,7 @@ class AudioStreamPlayer {
   val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
   private var mediaPlayer: MediaPlayer? = null
+  private var chimePlayer: MediaPlayer? = null
   private var tickerJob: Job? = null
   private var streamTrack: AudioTrack? = null
   private var streamSampleRate = 0
@@ -211,6 +215,76 @@ class AudioStreamPlayer {
     }
   }
 
+  fun playChimeAsync(context: Context, @RawRes rawResId: Int) {
+    scope.launch {
+      playChimeAndWait(context, rawResId)
+    }
+  }
+
+  suspend fun playChimeAndWait(context: Context, @RawRes rawResId: Int): Boolean {
+    stopChime()
+    val result = withTimeoutOrNull(1_500L) {
+      suspendCancellableCoroutine { cont ->
+        val settled = AtomicBoolean(false)
+        fun finish(played: Boolean, player: MediaPlayer?) {
+          if (settled.compareAndSet(false, true)) {
+            runCatching { player?.release() }
+            if (chimePlayer === player) chimePlayer = null
+            if (cont.isActive) cont.resume(played)
+          }
+        }
+
+        val mp = MediaPlayer()
+        cont.invokeOnCancellation {
+          if (settled.compareAndSet(false, true)) {
+            runCatching {
+              mp.stop()
+              mp.release()
+            }
+            if (chimePlayer === mp) chimePlayer = null
+          }
+        }
+
+        runCatching {
+          val afd = context.resources.openRawResourceFd(rawResId)
+          if (afd == null) {
+            finish(false, mp)
+            return@suspendCancellableCoroutine
+          }
+          mp.setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+              .build(),
+          )
+          afd.use { fd ->
+            mp.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+          }
+          mp.setOnCompletionListener { finish(true, mp) }
+          mp.setOnErrorListener { _, _, _ ->
+            finish(false, mp)
+            true
+          }
+          mp.prepare()
+          chimePlayer = mp
+          mp.start()
+        }.onFailure {
+          finish(false, mp)
+        }
+      }
+    }
+    return result == true
+  }
+
+  @Synchronized
+  fun stopChime() {
+    runCatching {
+      chimePlayer?.stop()
+      chimePlayer?.release()
+    }
+    chimePlayer = null
+  }
+
   fun stop() {
     tickerJob?.cancel()
     tickerJob = null
@@ -218,6 +292,7 @@ class AudioStreamPlayer {
       activeWaiter = null
       if (waiter.isActive) waiter.resume(false)
     }
+    stopChime()
     runCatching {
       mediaPlayer?.stop()
       mediaPlayer?.release()

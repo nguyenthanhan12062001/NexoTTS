@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -156,6 +157,35 @@ fun SettingsScreen(
             checked = state.settings.autoPlayAfterGenerate,
             onCheckedChange = viewModel::setAutoPlay,
           )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .clickable { viewModel.setCompletionSoundEnabled(!state.settings.completionSoundEnabled) },
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.settings_completion_sound),
+              style = MaterialTheme.typography.bodyLarge,
+              modifier = Modifier.weight(1f),
+            )
+            IconButton(
+              onClick = viewModel::previewCompletionSound,
+              modifier = Modifier.testTag("settings_completion_sound_preview"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = stringResource(R.string.cd_preview_completion_sound),
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+            Switch(
+              checked = state.settings.completionSoundEnabled,
+              onCheckedChange = viewModel::setCompletionSoundEnabled,
+              modifier = Modifier.testTag("settings_completion_sound_switch"),
+            )
+          }
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
           SettingsSwitchRow(
             title = stringResource(R.string.settings_auto_draft),

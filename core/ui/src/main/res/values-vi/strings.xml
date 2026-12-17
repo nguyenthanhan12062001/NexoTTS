@@ -155,6 +155,8 @@
     <string name="settings_system_tts_subtitle">Chọn NexoTTS làm trình đọc mặc định toàn máy</string>
     <string name="settings_section_audio">Âm thanh và tệp</string>
     <string name="settings_auto_play">Tự phát ngay sau khi tạo</string>
+    <string name="settings_completion_sound">Phát thông báo khi tạo xong</string>
+    <string name="cd_preview_completion_sound">Nghe thử âm báo hoàn tất</string>
     <string name="settings_output_dir">Thư mục lưu</string>
     <string name="settings_section_experience">Trải nghiệm</string>
     <string name="settings_auto_draft">Tự động lưu bản nháp</string>
@@ -184,10 +186,16 @@
     <string name="update_up_to_date_body">NexoTTS %1$s hiện là phiên bản mới nhất trên kênh này.</string>
     <string name="update_error_title">Không kiểm tra được cập nhật</string>
 
-    <!-- Thông báo chạy nền -->
+    <!-- Thông báo chạy nền & Hoàn tất tạo giọng -->
     <string name="fgs_channel_name">Tổng hợp &amp; Phát giọng nói</string>
     <string name="fgs_notification_title">NexoTTS đang tạo giọng nói</string>
     <string name="fgs_notification_body">Đang chạy tổng hợp ngoại tuyến ở chế độ nền</string>
+    <string name="completion_channel_name">Thông báo hoàn tất tạo giọng</string>
+    <string name="completion_notification_title">Đã tạo giọng nói xong</string>
+    <string name="completion_notification_body_duration">%1$s · %2$s</string>
+    <string name="completion_notification_body_ready">%1$s · Sẵn sàng phát</string>
+    <string name="completion_clone_notification_title">Đã tạo giọng nhân bản xong</string>
+    <string name="completion_clone_notification_body">Giọng "%1$s" đã được lưu</string>
 
     <!-- Từ điển phát âm -->
     <string name="title_pronunciation_dict">Từ điển phát âm</string>

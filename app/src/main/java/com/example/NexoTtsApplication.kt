@@ -15,6 +15,7 @@ import com.nexo.tts.core.data.SettingsRepository
 import com.nexo.tts.core.data.UpdateRepository
 import com.nexo.tts.core.model.AppVersionInfo
 import com.nexo.tts.core.model.ReleaseChannel
+import com.example.service.SynthesisCompletionNotifier
 import com.nexo.tts.core.nativetts.AudioStreamPlayer
 import com.nexo.tts.core.nativetts.NativeInferenceExecutor
 import java.io.File
@@ -48,6 +49,7 @@ class AppContainer(context: Context) {
   val updateRepository = UpdateRepository()
   val inferenceExecutor = NativeInferenceExecutor(appContext)
   val audioPlayer = AudioStreamPlayer()
+  val completionNotifier = SynthesisCompletionNotifier(appContext, audioPlayer)
 }
 
 class NexoTtsApplication : Application(), Configuration.Provider {
@@ -59,17 +61,27 @@ class NexoTtsApplication : Application(), Configuration.Provider {
   override fun onCreate() {
     super.onCreate()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val channel = NotificationChannel(
+      val manager = getSystemService(NotificationManager::class.java)
+      val playbackChannel = NotificationChannel(
         NOTIFICATION_CHANNEL_ID,
         getString(com.nexo.tts.core.ui.R.string.fgs_channel_name),
         NotificationManager.IMPORTANCE_LOW,
       )
-      val manager = getSystemService(NotificationManager::class.java)
-      manager?.createNotificationChannel(channel)
+      val completionChannel = NotificationChannel(
+        COMPLETION_NOTIFICATION_CHANNEL_ID,
+        getString(com.nexo.tts.core.ui.R.string.completion_channel_name),
+        NotificationManager.IMPORTANCE_DEFAULT,
+      ).apply {
+        setSound(null, null)
+        enableVibration(false)
+      }
+      manager?.createNotificationChannel(playbackChannel)
+      manager?.createNotificationChannel(completionChannel)
     }
   }
 
   companion object {
     const val NOTIFICATION_CHANNEL_ID = "nexotts_playback_channel"
+    const val COMPLETION_NOTIFICATION_CHANNEL_ID = "nexotts_completion_channel"
   }
 }

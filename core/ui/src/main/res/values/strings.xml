@@ -155,6 +155,8 @@
     <string name="settings_system_tts_subtitle">Set NexoTTS as default speech engine</string>
     <string name="settings_section_audio">Audio &amp; Files</string>
     <string name="settings_auto_play">Auto-play after generation</string>
+    <string name="settings_completion_sound">Play notification when done</string>
+    <string name="cd_preview_completion_sound">Preview completion chime</string>
     <string name="settings_output_dir">Output folder</string>
     <string name="settings_section_experience">Experience</string>
     <string name="settings_auto_draft">Auto-save draft text</string>
@@ -184,10 +186,16 @@
     <string name="update_up_to_date_body">NexoTTS %1$s is the latest version on this channel.</string>
     <string name="update_error_title">Update check failed</string>
 
-    <!-- Foreground Service -->
+    <!-- Foreground Service & Completion Notifications -->
     <string name="fgs_channel_name">Speech Synthesis &amp; Playback</string>
     <string name="fgs_notification_title">NexoTTS is generating speech</string>
     <string name="fgs_notification_body">Running offline synthesis in background</string>
+    <string name="completion_channel_name">Speech Generation Completed</string>
+    <string name="completion_notification_title">Speech ready</string>
+    <string name="completion_notification_body_duration">%1$s · %2$s</string>
+    <string name="completion_notification_body_ready">%1$s · Ready to play</string>
+    <string name="completion_clone_notification_title">Cloned voice ready</string>
+    <string name="completion_clone_notification_body">Voice "%1$s" has been saved</string>
 
     <!-- Pronunciation Dictionary -->
     <string name="title_pronunciation_dict">Pronunciation Dictionary</string>

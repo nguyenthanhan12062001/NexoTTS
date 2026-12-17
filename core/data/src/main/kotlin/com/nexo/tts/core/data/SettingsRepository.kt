@@ -26,6 +26,7 @@ data class UserSettings(
   val language: AppLanguage = AppLanguage.SYSTEM,
   val accelerationBackend: AccelerationBackend = AccelerationBackend.AUTO,
   val autoPlayAfterGenerate: Boolean = true,
+  val completionSoundEnabled: Boolean = true,
   val autoSaveDraft: Boolean = true,
   val hapticsEnabled: Boolean = true,
   val isOnlineMode: Boolean = false,
@@ -52,6 +53,7 @@ class SettingsRepository(
     val LANGUAGE = stringPreferencesKey("app_language")
     val BACKEND = stringPreferencesKey("acceleration_backend")
     val AUTO_PLAY = booleanPreferencesKey("auto_play")
+    val COMPLETION_SOUND = booleanPreferencesKey("completion_sound_enabled")
     val AUTO_SAVE_DRAFT = booleanPreferencesKey("auto_save_draft")
     val HAPTICS = booleanPreferencesKey("haptics_enabled")
     val ONLINE_MODE = booleanPreferencesKey("online_mode")
@@ -87,6 +89,7 @@ class SettingsRepository(
       language = prefs[Keys.LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() } ?: AppLanguage.SYSTEM,
       accelerationBackend = prefs[Keys.BACKEND]?.let { runCatching { AccelerationBackend.valueOf(it) }.getOrNull() } ?: AccelerationBackend.AUTO,
       autoPlayAfterGenerate = prefs[Keys.AUTO_PLAY] ?: true,
+      completionSoundEnabled = prefs[Keys.COMPLETION_SOUND] ?: true,
       autoSaveDraft = prefs[Keys.AUTO_SAVE_DRAFT] ?: true,
       hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
       isOnlineMode = prefs[Keys.ONLINE_MODE] ?: false,
@@ -116,6 +119,10 @@ class SettingsRepository(
 
   suspend fun setAutoPlay(enabled: Boolean) {
     context.nexoDataStore.edit { it[Keys.AUTO_PLAY] = enabled }
+  }
+
+  suspend fun setCompletionSoundEnabled(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.COMPLETION_SOUND] = enabled }
   }
 
   suspend fun setAutoSaveDraft(enabled: Boolean) {

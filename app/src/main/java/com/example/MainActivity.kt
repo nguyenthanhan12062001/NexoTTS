@@ -69,6 +69,7 @@ import com.nexo.tts.feature.settings.SettingsViewModel
 import com.nexo.tts.feature.studio.StudioScreen
 import com.nexo.tts.feature.studio.StudioViewModel
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
 @Serializable data object RouteStudio
@@ -164,6 +165,16 @@ private fun NexoTtsAppRoot(
               runCatching { appContext.stopService(svcIntent) }
             }
           },
+          onSpeechGenerationCompleted = { voiceName, durationMs ->
+            val lang = runCatching { container.settingsRepository.settings.first().language }
+              .getOrDefault(AppLanguage.SYSTEM)
+            container.completionNotifier.notifySpeechCompleted(voiceName, durationMs, lang)
+          },
+          onVoiceClonedCompleted = { voiceName ->
+            val lang = runCatching { container.settingsRepository.settings.first().language }
+              .getOrDefault(AppLanguage.SYSTEM)
+            container.completionNotifier.notifyVoiceClonedCompleted(voiceName, lang)
+          },
         ) as T
         modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(
           repository = container.libraryRepository,
@@ -179,6 +190,7 @@ private fun NexoTtsAppRoot(
           updateRepository = container.updateRepository,
           inferenceExecutor = container.inferenceExecutor,
           appVersionInfo = container.appVersionInfo,
+          onPreviewCompletionSound = { container.completionNotifier.previewChime() },
         ) as T
         else -> error("Unknown ViewModel: ${modelClass.name}")
       }
