@@ -439,11 +439,15 @@ public:
             release();
             return false;
         }
-        ort_->SetIntraOpNumThreads(opts, std::clamp(numThreads, 1, 8));
-        ort_->SetInterOpNumThreads(opts, 1);
-        ort_->SetSessionGraphOptimizationLevel(opts, ORT_ENABLE_ALL);
+        if (!checkStatus(ort_->SetIntraOpNumThreads(opts, std::clamp(numThreads, 1, 8)), outError) ||
+            !checkStatus(ort_->SetInterOpNumThreads(opts, 1), outError) ||
+            !checkStatus(ort_->SetSessionGraphOptimizationLevel(opts, ORT_ENABLE_ALL), outError)) {
+            ort_->ReleaseSessionOptions(opts);
+            release();
+            return false;
+        }
 
-        const OrtStatus* sessStatus = ort_->CreateSession(env_, codecPath.c_str(), opts, &session_);
+        OrtStatus* sessStatus = ort_->CreateSession(env_, codecPath.c_str(), opts, &session_);
         ort_->ReleaseSessionOptions(opts);
         if (!checkStatus(sessStatus, outError)) {
             release();
@@ -583,7 +587,7 @@ public:
         OrtValue* outTensor = nullptr;
         bool ok = false;
         std::vector<int32_t> codes32;
-        const OrtStatus* st = nullptr;
+        OrtStatus* st = nullptr;
 
         if (input_elem_type_ == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32) {
             codes32.resize(codes64.size());
@@ -655,7 +659,7 @@ public:
     }
 
 private:
-    bool checkStatus(const OrtStatus* status, std::string& outError) const {
+    bool checkStatus(OrtStatus* status, std::string& outError) const {
         if (!status) return true;
         const char* msg = ort_ ? ort_->GetErrorMessage(status) : nullptr;
         outError = msg ? std::string("MOSS codec ORT error: ") + msg : "MOSS codec ORT error.";
