@@ -9,32 +9,32 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 4,
+  "latestVersionCode": 6,
   "channels": {
     "stable": {
-      "versionName": "1.2.0",
-      "versionCode": 3,
-      "tag": "v1.2.0",
+      "versionName": "1.3.0",
+      "versionCode": 5,
+      "tag": "v1.3.0",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.2.0 with fixed Piper initialization, Kokoro v1.0 INT8 support, Vietnamese text normalization, and JNI/C++ stability improvements.",
+      "updateMessage": "NexoTTS v1.3.0 adds the 65-speaker Vietnamese Piper VIVOS model, fixes and expands Kokoro US/UK voices, and adds a Studio Speaker ID selector.",
       "releaseNotes": [
-        "Fixed Piper crash on preparing engine with verified k2-fsa espeak-ng-data provisioning and phoneme_id_map tokens.txt generation.",
-        "Upgraded sherpa-onnx to v1.11.5 and switched Kokoro to csukuangfj/kokoro-int8-multi-lang-v1_0 with English lexicons.",
-        "Hardened JNI cancellation, C++ exception handling, hardware cluster probing, and Vietnamese text normalization."
+        "Added Piper Vietnamese Multi-Speaker (VIVOS 65 voices, 16kHz, ~28 MB) to Offline Models.",
+        "Fixed Kokoro v1.0 INT8 speaker IDs (af_heart, am_adam) and added 9 additional US/UK Kokoro voices with zero extra download.",
+        "Added Speaker ID selector (0-64 for VIVOS, 0-53 for Kokoro) in Studio Voice Adjustments with range clamping."
       ]
     },
     "beta": {
-      "versionName": "1.2.0-beta.1",
-      "versionCode": 4,
-      "tag": "beta-v1.2.0-beta.1",
+      "versionName": "1.3.0-beta.1",
+      "versionCode": 6,
+      "tag": "beta-v1.3.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.2.0-beta.1 preview channel.",
+      "updateMessage": "NexoTTS v1.3.0-beta.1 preview channel.",
       "releaseNotes": [
-        "Preview of Part 1 offline TTS engine fixes (Piper, Kokoro INT8, JNI stability, and Vietnamese text normalization)."
+        "Multi-speaker Piper Vietnamese (VIVOS 65 voices), expanded Kokoro US/UK presets, and Studio Speaker ID selector."
       ]
     }
   },

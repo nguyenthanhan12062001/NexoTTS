@@ -43,6 +43,7 @@ data class TtsModelSpec(
   val supportsVoiceCloning: Boolean = false,
   val supportsNoiseControl: Boolean = false,
   val supportsStyleSpeaker: Boolean = false,
+  val maxSpeakerId: Int = 0,
   val isAvailable: Boolean = true,
   val files: List<ModelArtifactFile> = emptyList(),
   val defaultVoices: List<VoiceProfile> = emptyList(),

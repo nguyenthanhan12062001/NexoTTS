@@ -2,6 +2,8 @@
 
 Tài liệu này lưu lại toàn bộ thay đổi của **Phần 1** để đối chiếu khi bạn build & test trên máy thật, và danh sách công việc còn lại cho **Phần 2 (VieNeu-TTS v3 & Voice Cloning offline 4b)**.
 
+> **Ghi chú dài hạn:** Dự án là app build cá nhân phục vụ học tập (không thương mại hóa / không phát hành công khai), nên có thể ưu tiên chất lượng và độ tương thích khi chọn model mà không cần loại bỏ các model phi thương mại (như `CC BY-NC-SA 4.0`).
+
 ---
 
 ## Phần 1 — Đã hoàn thành trong codebase (chờ bạn tự build & test)
@@ -22,7 +24,7 @@ Tài liệu này lưu lại toàn bộ thay đổi của **Phần 1** để đ�
   - Bỏ `ensureLlamaBackendInitialized()` lúc probe; chỉ kiểm tra `libvulkan.so` bằng `dlopen`/`dlsym`/`vkEnumerateInstanceVersion`.
 - `sherpa_engine.cpp` & `tts_engine.h`:
   - Truyền `noise_scale` thật từ Studio UI xuống `vits.noise_scale` khi khởi tạo.
-  - Nâng cấp cấu hình `sherpa-onnx`: đặt `ttsCfg.silence_scale = 1.0f`, `kokoro.dict_dir = ""`, `kokoro.lang = ""`, gắn `ttsCfg.model.debug` theo `NDEBUG` (`0` trong release), sửa nhãn thành `"sherpa-onnx (CPU)"`, khóa provider `"cpu"`.
+  - Nâng cấp cấu hình `sherpa-onnx` (`v1.11.5`): đặt `ttsCfg.silence_scale = 1.0f`, `kokoro.dict_dir = ""` (không dùng `kokoro.lang` vì `lang` chỉ có từ `v1.12.2+`), gắn `ttsCfg.model.debug` theo `NDEBUG` (`0` trong release), sửa nhãn thành `"sherpa-onnx (CPU)"`, khóa provider `"cpu"`.
 - `CMakeLists.txt` & `core/native-tts/build.gradle.kts`:
   - Nâng `sherpa-onnx` từ `v1.10.42` lên `v1.11.5`.
   - `glslc` thiếu sẽ tự chuyển `GGML_VULKAN OFF` thay vì lỗi configure.
@@ -36,6 +38,13 @@ Tài liệu này lưu lại toàn bộ thay đổi của **Phần 1** để đ�
   - Thêm `VietnameseTextNormalizer` chuẩn hóa ngày tháng, giờ, đơn vị (`km`, `kg`, `%`, `°C`, `GB`…), tiền tệ/viết tắt và số đếm tiếng Việt khi `languageCode == "vi"`.
 - `TtsModels.kt` / `ModelsScreen.kt` / `StudioScreen.kt` / `SettingsScreen.kt`:
   - Thêm `isAvailable = false` cho `vieneu-v3-nano` và `vieneu-v3-turbo`, tạm ẩn khỏi UI cùng phần Voice Cloning stub.
+
+### 4. Nâng cấp đa giọng đọc (`v1.3.0` — Phần 1 mở rộng)
+- `ModelCatalog.kt` & `TtsModels.kt`:
+  - Thêm **Piper Vietnamese (VIVOS 65 giọng)** (`csukuangfj/vits-piper-vi_VN-vivos-x_low`, ~27.8 MB, 16 kHz, `maxSpeakerId = 64`).
+  - Sửa `speakerId` chính xác cho Kokoro v1.0 INT8 (`af_heart = 3`, `am_adam = 11`) và mở thêm 9 giọng US/UK (`af_bella`, `af_nova`, `af_sarah`, `af_sky`, `am_michael`, `am_onyx`, `bf_emma`, `bm_george`, `bm_lewis`, `maxSpeakerId = 53`).
+- `StudioScreen.kt`, `StudioViewModel.kt`, `NexoSystemTtsService.kt`:
+  - Thêm thanh chọn **Mã giọng đọc (Speaker ID)** trong "Tùy chỉnh giọng đọc" khi model hỗ trợ nhiều speaker, đồng thời clamp `speakerId` theo `0..maxSpeakerId`.
 
 ---
 

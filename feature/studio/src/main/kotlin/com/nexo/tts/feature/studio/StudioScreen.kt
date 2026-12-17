@@ -83,6 +83,7 @@ import com.nexo.tts.core.ui.components.OfflineOnlineSegmentedSwitch
 import com.nexo.tts.core.ui.components.VoiceParameterSliderRow
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -296,8 +297,13 @@ fun StudioScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text(state.selectedVoice.name, style = MaterialTheme.typography.titleSmall)
             val modeLabel = stringResource(if (state.selectedVoice.isOnline) R.string.mode_online else R.string.mode_offline)
+            val speakerSuffix = if (!state.selectedVoice.isOnline && state.maxSpeakerId > 0) {
+              " · ID #${state.params.speakerId.coerceIn(0, state.maxSpeakerId)}"
+            } else {
+              ""
+            }
             Text(
-              text = "${state.selectedVoice.languageLabel} · $modeLabel",
+              text = "${state.selectedVoice.languageLabel} · $modeLabel$speakerSuffix",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -364,6 +370,22 @@ fun StudioScreen(
                 onValueChange = { viewModel.onUpdateParams(state.params.copy(pauseMs = it.toInt())) },
               )
 
+              if (!state.selectedVoice.isOnline && state.maxSpeakerId > 0) {
+                val clampedSpeaker = state.params.speakerId.coerceIn(0, state.maxSpeakerId)
+                VoiceParameterSliderRow(
+                  label = stringResource(R.string.control_speaker_id),
+                  valueText = "#$clampedSpeaker / ${state.maxSpeakerId}",
+                  value = clampedSpeaker.toFloat(),
+                  valueRange = 0f..state.maxSpeakerId.toFloat(),
+                  step = 1f,
+                  onValueChange = { next ->
+                    viewModel.onUpdateParams(
+                      state.params.copy(speakerId = next.roundToInt().coerceIn(0, state.maxSpeakerId)),
+                    )
+                  },
+                )
+              }
+
               if (state.selectedVoice.engine == EngineType.PIPER) {
                 VoiceParameterSliderRow(
                   label = stringResource(R.string.control_noise_scale),
@@ -386,7 +408,9 @@ fun StudioScreen(
                   Text(stringResource(R.string.studio_preview_voice))
                 }
                 TextButton(
-                  onClick = { viewModel.onUpdateParams(TtsSynthesisParams()) },
+                  onClick = {
+                    viewModel.onUpdateParams(TtsSynthesisParams(speakerId = state.selectedVoice.speakerId))
+                  },
                 ) {
                   Text(stringResource(R.string.action_reset))
                 }

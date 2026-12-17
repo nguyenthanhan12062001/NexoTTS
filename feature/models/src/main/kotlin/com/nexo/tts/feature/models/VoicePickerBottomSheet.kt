@@ -71,7 +71,8 @@ fun VoicePickerBottomSheet(
       }
       val matchSearch = search.isBlank() ||
         v.name.contains(search, ignoreCase = true) ||
-        v.languageLabel.contains(search, ignoreCase = true)
+        v.languageLabel.contains(search, ignoreCase = true) ||
+        v.styleTag.contains(search, ignoreCase = true)
       matchFilter && matchSearch
     }
   }

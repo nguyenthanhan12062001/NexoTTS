@@ -40,6 +40,7 @@ data class StudioUiState(
   val synthesisState: SynthesisState = SynthesisState.Ready,
   val playback: PlaybackUiState = PlaybackUiState(),
   val availableVoices: List<VoiceProfile> = ModelCatalog.allVoices(),
+  val maxSpeakerId: Int = 0,
   val modelStates: Map<String, ModelInstallState> = emptyMap(),
   val favoriteVoiceIds: Set<String> = emptySet(),
   val cloningSamples: List<File> = emptyList(),
@@ -88,6 +89,11 @@ class StudioViewModel(
       ?: voices.first()
 
     val effectiveText = textFlow.value
+    val activeMaxSpeakerId = if (selected.isOnline) {
+      0
+    } else {
+      ModelCatalog.findModel(selected.modelId)?.maxSpeakerId ?: 0
+    }
     StudioUiState(
       text = effectiveText,
       tokenEstimate = TokenEstimator.estimate(effectiveText, selected.engine, selected.languageCode),
@@ -97,6 +103,7 @@ class StudioViewModel(
       synthesisState = synth,
       playback = playback,
       availableVoices = voices,
+      maxSpeakerId = activeMaxSpeakerId,
       modelStates = models.associateBy { it.spec.id },
       favoriteVoiceIds = settings.favoriteVoiceIds,
       cloningSamples = cloningSamplesFlow.value,
@@ -205,11 +212,14 @@ class StudioViewModel(
             return@launch
           }
 
+          val clampedParams = state.params.copy(
+            speakerId = state.params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+          )
           val output = inferenceExecutor.synthesizeToWav(
             text = inputText,
             model = modelSpec,
             paths = paths,
-            params = state.params,
+            params = clampedParams,
             backendPreference = latestSettings.accelerationBackend,
             outputWavFile = outFile,
             streamToSpeaker = false,

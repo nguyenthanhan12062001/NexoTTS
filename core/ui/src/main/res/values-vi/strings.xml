@@ -68,6 +68,7 @@
     <string name="control_pause">Khoảng nghỉ giữa câu</string>
     <string name="control_noise_scale">Độ biến thiên ngữ điệu</string>
     <string name="control_speaker">Phong cách giọng</string>
+    <string name="control_speaker_id">Mã giọng đọc (Speaker ID)</string>
     <string name="control_voice_cloning">Mẫu giọng nhân bản</string>
     <string name="control_voice_cloning_none">Giọng mặc định</string>
     <string name="control_pick_cloning_wav">Chọn tệp WAV mẫu (3–10 giây)</string>

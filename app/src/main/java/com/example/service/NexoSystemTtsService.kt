@@ -117,7 +117,7 @@ class NexoSystemTtsService : TextToSpeechService() {
         text = chunk.text,
         speed = speed,
         noiseScale = settings.synthesisParams.noiseScale,
-        speakerId = settings.synthesisParams.speakerId,
+        speakerId = settings.synthesisParams.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
         referenceAudioPath = settings.synthesisParams.referenceAudioPath.orEmpty(),
         sink = object : NativeAudioSink {
           override fun onPcmChunk(samples: FloatArray, sampleRate: Int): Boolean {

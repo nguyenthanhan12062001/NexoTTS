@@ -68,6 +68,7 @@
     <string name="control_pause">Sentence pause</string>
     <string name="control_noise_scale">Expressiveness (Noise)</string>
     <string name="control_speaker">Speaker style</string>
+    <string name="control_speaker_id">Speaker ID</string>
     <string name="control_voice_cloning">Cloning reference audio</string>
     <string name="control_voice_cloning_none">Default preset</string>
     <string name="control_pick_cloning_wav">Pick WAV sample (3–10s)</string>
