@@ -225,6 +225,10 @@ class VieNeuComponentsTest {
     assertEquals("aɪ ɐ mæn", g2p.phonemize("I a man"))
     assertEquals("eɪ mæn", g2p.phonemize("<en>a</en> man"))
     // EnTopWords tie-break prefers fine + tune over fin + etune
+    assertTrue(EnTopWords.words.size > 9_900)
+    assertTrue("the" in EnTopWords.words)
+    assertTrue("harris" in EnTopWords.words)
+    assertTrue("vlog" in EnTopWords.words)
     assertEquals("faɪn tun", g2p.phonemize("finetune"))
     // Emotion tags are preserved verbatim through phonemizeChunk
     assertEquals("<|emotion_1|> tʰo1j.", g2p.phonemizeChunk("<|emotion_1|> thôi."))

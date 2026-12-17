@@ -1,12 +1,28 @@
 package com.nexo.tts.core.nativetts
 
+import java.util.Collections
+
 /**
  * Top common English words from `sea-g2p/src/lang/en/top_words.rs` (google-10000-english subset)
  * used by `SeaG2pPhonemizer` OOV DP segmentation to prefer real English word boundaries.
  */
 internal object EnTopWords {
-  val words: Set<String> = hashSetOf(
-    "the", "of", "and", "to", "in", "for", "is", "on",
+  val words: Set<String> by lazy {
+    val set = HashSet<String>(11_000)
+    addBatch1(set)
+    addBatch2(set)
+    addBatch3(set)
+    addBatch4(set)
+    addBatch5(set)
+    addBatch6(set)
+    addBatch7(set)
+    Collections.unmodifiableSet(set)
+  }
+
+  private fun addBatch1(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "the", "of", "and", "to", "in", "for", "is", "on",
     "that", "by", "this", "with", "you", "it", "not", "or",
     "be", "are", "from", "at", "as", "your", "all", "have",
     "new", "more", "an", "was", "we", "will", "home", "can",
@@ -186,7 +202,13 @@ internal object EnTopWords {
     "bin", "modern", "senior", "ireland", "sexy", "teaching", "door", "grand",
     "testing", "trial", "charge", "units", "instead", "canadian", "cool", "normal",
     "wrote", "enterprise", "ships", "entire", "educational", "md", "leading", "metal",
-    "positive", "fl", "fitness", "chinese", "opinion", "mb", "asia", "football",
+    )
+  }
+
+  private fun addBatch2(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "positive", "fl", "fitness", "chinese", "opinion", "mb", "asia", "football",
     "abstract", "uses", "output", "funds", "mr", "greater", "likely", "develop",
     "employees", "artists", "alternative", "processing", "responsibility", "resolution", "java", "guest",
     "seems", "publication", "pass", "relations", "trust", "van", "contains", "session",
@@ -367,7 +389,13 @@ internal object EnTopWords {
     "babes", "frames", "viagra", "certainly", "indeed", "newspaper", "toy", "circuit",
     "layer", "printed", "slow", "removal", "easier", "src", "liability", "trademark",
     "hip", "printers", "faqs", "nine", "adding", "kentucky", "mostly", "eric",
-    "spot", "taylor", "trackback", "prints", "spend", "factory", "interior", "revised",
+    )
+  }
+
+  private fun addBatch3(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "spot", "taylor", "trackback", "prints", "spend", "factory", "interior", "revised",
     "grow", "americans", "optical", "promotion", "relative", "amazing", "clock", "dot",
     "hiv", "identity", "suites", "conversion", "feeling", "hidden", "reasonable", "victoria",
     "serial", "relief", "revision", "broadband", "influence", "ratio", "pda", "importance",
@@ -547,7 +575,13 @@ internal object EnTopWords {
     "donate", "taught", "bankruptcy", "mp", "worker", "optimization", "alive", "temple",
     "substances", "prove", "discovered", "wings", "breaks", "genetic", "restrictions", "participating",
     "waters", "promise", "thin", "exhibition", "prefer", "ridge", "cabinet", "modem",
-    "harris", "mph", "bringing", "sick", "dose", "evaluate", "tiffany", "tropical",
+    )
+  }
+
+  private fun addBatch4(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "harris", "mph", "bringing", "sick", "dose", "evaluate", "tiffany", "tropical",
     "collect", "bet", "composition", "toyota", "streets", "nationwide", "vector", "definitely",
     "shaved", "turning", "buffer", "purple", "existence", "commentary", "larry", "limousines",
     "developments", "def", "immigration", "destinations", "lets", "mutual", "pipeline", "necessarily",
@@ -727,7 +761,13 @@ internal object EnTopWords {
     "accommodations", "athens", "northeast", "downloaded", "judges", "sl", "seo", "retired",
     "isp", "remarks", "detected", "decades", "paintings", "walked", "arising", "nissan",
     "bracelet", "ins", "eggs", "juvenile", "injection", "yorkshire", "populations", "protective",
-    "afraid", "acoustic", "railway", "cassette", "initially", "indicator", "pointed", "hb",
+    )
+  }
+
+  private fun addBatch5(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "afraid", "acoustic", "railway", "cassette", "initially", "indicator", "pointed", "hb",
     "jpg", "causing", "mistake", "norton", "locked", "eliminate", "tc", "fusion",
     "mineral", "sunglasses", "ruby", "steering", "beads", "fortune", "preference", "canvas",
     "threshold", "parish", "claimed", "screens", "cemetery", "planner", "croatia", "flows",
@@ -905,7 +945,13 @@ internal object EnTopWords {
     "screw", "ministers", "publicly", "hourly", "blame", "geneva", "freebsd", "veterinary",
     "acer", "prostores", "reseller", "dist", "handed", "suffered", "intake", "informal",
     "relevance", "incentive", "butterfly", "tucson", "mechanics", "heavily", "swingers", "fifty",
-    "headers", "mistakes", "numerical", "ons", "geek", "uncle", "defining", "xnxx",
+    )
+  }
+
+  private fun addBatch6(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "headers", "mistakes", "numerical", "ons", "geek", "uncle", "defining", "xnxx",
     "counting", "reflection", "sink", "accompanied", "assure", "invitation", "devoted", "princeton",
     "jacob", "sodium", "randy", "spirituality", "hormone", "meanwhile", "proprietary", "timothy",
     "childrens", "brick", "grip", "naval", "thumbzilla", "medieval", "porcelain", "avi",
@@ -1086,7 +1132,13 @@ internal object EnTopWords {
     "intersection", "passwords", "sewing", "consistency", "collectors", "conclude", "recognised", "munich",
     "oman", "celebs", "gmc", "propose", "hh", "azerbaijan", "lighter", "rage",
     "adsl", "uh", "prix", "astrology", "advisors", "pavilion", "tactics", "trusts",
-    "occurring", "supplemental", "travelling", "talented", "annie", "pillow", "induction", "derek",
+    )
+  }
+
+  private fun addBatch7(target: MutableSet<String>) {
+    Collections.addAll(
+      target,
+      "occurring", "supplemental", "travelling", "talented", "annie", "pillow", "induction", "derek",
     "precisely", "shorter", "harley", "spreading", "provinces", "relying", "finals", "paraguay",
     "steal", "parcel", "refined", "fd", "bo", "fifteen", "widespread", "incidence",
     "fears", "predict", "boutique", "acrylic", "rolled", "tuner", "avon", "incidents",
@@ -1256,5 +1308,6 @@ internal object EnTopWords {
     "toefl", "zalo", "momo", "vnpay", "shopee", "lazada", "tiktok", "youtube",
     "facebook", "instagram", "telegram", "gmail", "fintech", "livestream", "blockchain", "chatbot",
     "fanpage", "voucher", "homestay", "vlog",
-  )
+    )
+  }
 }
