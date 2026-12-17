@@ -12,25 +12,25 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-private data class CodecBrowserMetaRoot(
+internal data class CodecBrowserMetaRoot(
   @SerialName("streaming_decode") val streamingDecode: StreamingDecodeMeta? = null,
 )
 
 @Serializable
-private data class StreamingDecodeMeta(
+internal data class StreamingDecodeMeta(
   @SerialName("transformer_offsets") val transformerOffsets: List<TransformerOffsetMeta> = emptyList(),
   @SerialName("attention_caches") val attentionCaches: List<AttentionCacheMeta> = emptyList(),
 )
 
 @Serializable
-private data class TransformerOffsetMeta(
+internal data class TransformerOffsetMeta(
   @SerialName("input_name") val inputName: String,
   @SerialName("output_name") val outputName: String,
   val shape: List<Int> = emptyList(),
 )
 
 @Serializable
-private data class AttentionCacheMeta(
+internal data class AttentionCacheMeta(
   @SerialName("offset_input_name") val offsetInputName: String,
   @SerialName("offset_output_name") val offsetOutputName: String,
   @SerialName("cached_keys_input_name") val cachedKeysInputName: String,
@@ -66,10 +66,10 @@ class MossCodecRunner(
     private val json = Json { ignoreUnknownKeys = true }
   }
 
-  private class IntArrayBuf(var data: IntArray, var shape: LongArray)
-  private class FloatArrayBuf(var data: FloatArray, var shape: LongArray)
+  internal class IntArrayBuf(var data: IntArray, var shape: LongArray)
+  internal class FloatArrayBuf(var data: FloatArray, var shape: LongArray)
 
-  private class StreamingDecodeState(
+  internal class StreamingDecodeState(
     val intStates: MutableMap<String, IntArrayBuf> = LinkedHashMap(),
     val floatStates: MutableMap<String, FloatArrayBuf> = LinkedHashMap(),
   )
@@ -146,7 +146,7 @@ class MossCodecRunner(
     return StreamDecoder(stepSess, meta, newStreamingState(meta))
   }
 
-  inner class StreamDecoder private constructor(
+  inner class StreamDecoder internal constructor(
     private val sess: OrtSession,
     private val meta: StreamingDecodeMeta,
     private val state: StreamingDecodeState,
