@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <dlfcn.h>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -34,22 +35,53 @@ void detectCpuTopology(HardwareInfo& info) {
     const int total = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
     info.total_cores = total;
 
-    std::vector<int> maxFreqs;
-    maxFreqs.reserve(total);
-    int highestFreq = 0;
+    std::vector<int> metrics;
+    metrics.reserve(total);
+    int highestMetric = 0;
     for (int i = 0; i < total; ++i) {
         const std::string path = "/sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpufreq/cpuinfo_max_freq";
-        const int freq = readIntFile(path);
-        maxFreqs.push_back(freq);
-        if (freq > highestFreq) highestFreq = freq;
+        int val = readIntFile(path);
+        if (val <= 0) {
+            const std::string capPath = "/sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpu_capacity";
+            val = readIntFile(capPath);
+        }
+        metrics.push_back(val);
+        if (val > highestMetric) highestMetric = val;
     }
 
-    if (highestFreq > 0) {
-        // Count performance (big/prime) cores within >= 78% of max frequency (e.g. 4x A78 on SD778G)
+    if (highestMetric > 0) {
+        std::vector<int> uniqueDesc;
+        for (int v : metrics) {
+            if (v > 0 && std::find(uniqueDesc.begin(), uniqueDesc.end(), v) == uniqueDesc.end()) {
+                uniqueDesc.push_back(v);
+            }
+        }
+        std::sort(uniqueDesc.begin(), uniqueDesc.end(), std::greater<int>());
+
+        int threshold = highestMetric;
+        if (uniqueDesc.size() >= 2) {
+            const int lowest = uniqueDesc.back();
+            const double spread = static_cast<double>(highestMetric - lowest) / static_cast<double>(highestMetric);
+            if (spread > 0.10) {
+                // Separate performance (prime + big) clusters from efficiency (little) cluster
+                // by picking the largest relative drop between adjacent cluster frequencies.
+                double maxDrop = -1.0;
+                for (size_t i = 0; i + 1 < uniqueDesc.size(); ++i) {
+                    const double drop = static_cast<double>(uniqueDesc[i] - uniqueDesc[i + 1]) /
+                        static_cast<double>(uniqueDesc[i]);
+                    if (drop >= maxDrop) {
+                        maxDrop = drop;
+                        threshold = uniqueDesc[i];
+                    }
+                }
+            } else {
+                threshold = lowest;
+            }
+        }
+
         int bigCount = 0;
-        const int threshold = static_cast<int>(highestFreq * 0.78);
-        for (int freq : maxFreqs) {
-            if (freq >= threshold) {
+        for (int v : metrics) {
+            if (v >= threshold) {
                 ++bigCount;
             }
         }
@@ -57,14 +89,15 @@ void detectCpuTopology(HardwareInfo& info) {
     } else {
         info.big_cores = std::max(1, total / 2);
     }
-    info.recommended_threads = std::clamp(info.big_cores, 1, 6);
+    info.recommended_threads = std::clamp(info.big_cores, 1, 4);
 }
 
 void detectVulkanGpu(HardwareInfo& info) {
     bool hasVulkan11Plus = false;
     bool hasGetFeatures2 = false;
 
-    // Query system libvulkan.so FIRST before initializing ggml-vulkan
+    // Lightweight check using system libvulkan.so only.
+    // Do NOT initialize ggml-vulkan at startup/Settings probe time to avoid driver SIGSEGV risk.
     void* vkLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (vkLib) {
         using PFN_vkEnumerateInstanceVersion = int32_t (*)(uint32_t*);
@@ -83,36 +116,12 @@ void detectVulkanGpu(HardwareInfo& info) {
             info.vulkan_version = "1.0.0";
         }
         hasGetFeatures2 = dlsym(vkLib, "vkGetPhysicalDeviceFeatures2") != nullptr;
-#ifndef NEXO_HAS_LLAMA
         info.gpu_supported = hasVulkan11Plus && hasGetFeatures2;
-        if (info.gpu_supported && info.gpu_name.empty()) {
+        if (info.gpu_supported) {
             info.gpu_name = "System Vulkan " + info.vulkan_version;
         }
-#endif
         dlclose(vkLib);
     }
-
-#ifdef NEXO_HAS_LLAMA
-    if (hasVulkan11Plus && hasGetFeatures2) {
-        try {
-            ensureLlamaBackendInitialized();
-            for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
-                auto dev = ggml_backend_dev_get(i);
-                if (!dev) continue;
-                const auto type = ggml_backend_dev_type(dev);
-                if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
-                    info.gpu_supported = true;
-                    const char* desc = ggml_backend_dev_description(dev);
-                    info.gpu_name = desc ? desc : "Vulkan GPU";
-                    break;
-                }
-            }
-        } catch (...) {
-            info.gpu_supported = false;
-            info.gpu_name.clear();
-        }
-    }
-#endif
 }
 
 }  // namespace

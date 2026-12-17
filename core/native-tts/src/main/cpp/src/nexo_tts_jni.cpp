@@ -1,6 +1,8 @@
 #include "tts_engine.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <iomanip>
 #include <jni.h>
@@ -16,8 +18,15 @@ std::mutex g_engine_mutex;
 std::mutex g_error_mutex;
 std::unique_ptr<nexo::tts::ITtsEngine> g_active_engine;
 std::string g_cached_model_path;
+std::string g_cached_tokens_file;
+std::string g_cached_lexicon_file;
+std::string g_cached_voices_file;
+std::string g_cached_espeak_dir;
+std::string g_cached_codec_file;
 nexo::tts::NativeEngineKind g_cached_kind = nexo::tts::NativeEngineKind::PIPER;
+int g_cached_num_threads = 0;
 bool g_cached_gpu = false;
+float g_cached_noise_scale = 0.667f;
 ino_t g_cached_inode = 0;
 off_t g_cached_size = 0;
 timespec g_cached_mtime{};
@@ -72,6 +81,14 @@ std::string escapeJson(const std::string& s) {
 void clearEngineLocked() {
     g_active_engine.reset();
     g_cached_model_path.clear();
+    g_cached_tokens_file.clear();
+    g_cached_lexicon_file.clear();
+    g_cached_voices_file.clear();
+    g_cached_espeak_dir.clear();
+    g_cached_codec_file.clear();
+    g_cached_num_threads = 0;
+    g_cached_gpu = false;
+    g_cached_noise_scale = 0.667f;
     g_cached_inode = 0;
     g_cached_size = 0;
     g_cached_mtime = {};
@@ -99,6 +116,11 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeProbeHardwareJson(JNIEnv*
     return env->NewStringUTF(oss.str().c_str());
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeBeginSession(JNIEnv*, jobject) {
+    g_cancel_requested.store(false, std::memory_order_release);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     JNIEnv* env,
@@ -112,10 +134,10 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     jstring espeakDataDir,
     jstring codecFile,
     jint numThreads,
-    jboolean useGpu) {
+    jboolean useGpu,
+    jfloat noiseScale) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     setLastError("");
-    g_cancel_requested.store(false, std::memory_order_release);
 
     if (engineKind < 0 || engineKind > static_cast<jint>(nexo::tts::NativeEngineKind::VIENEU_TURBO)) {
         clearEngineLocked();
@@ -132,10 +154,26 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
         return JNI_FALSE;
     }
 
+    const std::string tokensStr = toStdString(env, tokensFile);
+    const std::string lexiconStr = toStdString(env, lexiconFile);
+    const std::string voicesStr = toStdString(env, voicesFile);
+    const std::string espeakStr = toStdString(env, espeakDataDir);
+    const std::string codecStr = toStdString(env, codecFile);
+    const int resolvedThreads = numThreads > 0 ? numThreads : 4;
+    const bool resolvedGpu = static_cast<bool>(useGpu);
+    const float resolvedNoise = std::clamp(static_cast<float>(noiseScale), 0.05f, 1.5f);
+
     const bool cacheHit = g_active_engine &&
         g_cached_kind == kind &&
-        g_cached_gpu == static_cast<bool>(useGpu) &&
+        g_cached_gpu == resolvedGpu &&
+        g_cached_num_threads == resolvedThreads &&
+        std::fabs(g_cached_noise_scale - resolvedNoise) < 1e-3f &&
         g_cached_model_path == path &&
+        g_cached_tokens_file == tokensStr &&
+        g_cached_lexicon_file == lexiconStr &&
+        g_cached_voices_file == voicesStr &&
+        g_cached_espeak_dir == espeakStr &&
+        g_cached_codec_file == codecStr &&
         g_cached_inode == st.st_ino &&
         g_cached_size == st.st_size &&
         g_cached_mtime.tv_sec == st.st_mtim.tv_sec &&
@@ -152,13 +190,14 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     cfg.kind = kind;
     cfg.model_dir = toStdString(env, modelDir);
     cfg.model_file = path;
-    cfg.tokens_file = toStdString(env, tokensFile);
-    cfg.lexicon_file = toStdString(env, lexiconFile);
-    cfg.voices_file = toStdString(env, voicesFile);
-    cfg.espeak_data_dir = toStdString(env, espeakDataDir);
-    cfg.codec_file = toStdString(env, codecFile);
-    cfg.num_threads = numThreads > 0 ? numThreads : 4;
-    cfg.use_gpu = static_cast<bool>(useGpu);
+    cfg.tokens_file = tokensStr;
+    cfg.lexicon_file = lexiconStr;
+    cfg.voices_file = voicesStr;
+    cfg.espeak_data_dir = espeakStr;
+    cfg.codec_file = codecStr;
+    cfg.num_threads = resolvedThreads;
+    cfg.use_gpu = resolvedGpu;
+    cfg.noise_scale = resolvedNoise;
 
     std::string err;
     try {
@@ -182,7 +221,14 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
 
     g_cached_kind = kind;
     g_cached_gpu = cfg.use_gpu;
+    g_cached_num_threads = cfg.num_threads;
+    g_cached_noise_scale = cfg.noise_scale;
     g_cached_model_path = path;
+    g_cached_tokens_file = tokensStr;
+    g_cached_lexicon_file = lexiconStr;
+    g_cached_voices_file = voicesStr;
+    g_cached_espeak_dir = espeakStr;
+    g_cached_codec_file = codecStr;
     g_cached_inode = st.st_ino;
     g_cached_size = st.st_size;
     g_cached_mtime = st.st_mtim;
@@ -199,9 +245,18 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeSynthesizeChunk(
     jint speakerId,
     jstring referenceAudioPath,
     jobject sink) {
+    if (g_cancel_requested.load(std::memory_order_acquire)) {
+        setLastError("Synthesis cancelled.");
+        return 1;
+    }
+
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     setLastError("");
 
+    if (g_cancel_requested.load(std::memory_order_acquire)) {
+        setLastError("Synthesis cancelled.");
+        return 1;
+    }
     if (!g_active_engine) {
         setLastError("No active native TTS model loaded.");
         return -1;
@@ -234,28 +289,36 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeSynthesizeChunk(
     req.external_cancelled = &g_cancel_requested;
 
     std::string err;
-    const bool ok = g_active_engine->synthesize(
-        req,
-        [&](const float* samples, int32_t count, int32_t sampleRate) -> bool {
-            if (!samples || count <= 0) return true;
-            if (env->ExceptionCheck()) return false;
-            jfloatArray arr = env->NewFloatArray(count);
-            if (!arr) return false;
-            env->SetFloatArrayRegion(arr, 0, count, samples);
-            if (env->ExceptionCheck()) {
+    bool ok = false;
+    try {
+        ok = g_active_engine->synthesize(
+            req,
+            [&](const float* samples, int32_t count, int32_t sampleRate) -> bool {
+                if (!samples || count <= 0) return true;
+                if (env->ExceptionCheck()) return false;
+                jfloatArray arr = env->NewFloatArray(count);
+                if (!arr) return false;
+                env->SetFloatArrayRegion(arr, 0, count, samples);
+                if (env->ExceptionCheck()) {
+                    env->DeleteLocalRef(arr);
+                    return false;
+                }
+                jboolean keep = env->CallBooleanMethod(sink, onPcmMethod, arr, sampleRate);
                 env->DeleteLocalRef(arr);
-                return false;
-            }
-            jboolean keep = env->CallBooleanMethod(sink, onPcmMethod, arr, sampleRate);
-            env->DeleteLocalRef(arr);
-            return !env->ExceptionCheck() && keep == JNI_TRUE;
-        },
-        err);
+                return !env->ExceptionCheck() && keep == JNI_TRUE;
+            },
+            err);
+    } catch (const std::exception& ex) {
+        ok = false;
+        err = ex.what();
+    } catch (...) {
+        ok = false;
+        err = "Unexpected native exception during TTS synthesis.";
+    }
 
     const bool wasCancelled = req.isCancelled();
-    g_cancel_requested.store(false, std::memory_order_relaxed);
     if (!ok) {
-        setLastError(err);
+        setLastError(err.empty() ? (wasCancelled ? "Synthesis cancelled." : "TTS synthesis failed.") : err);
         return wasCancelled ? 1 : -1;
     }
     return 0;
@@ -268,8 +331,9 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeCancel(JNIEnv*, jobject) 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeReleaseModel(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(g_engine_mutex);
+    // Signal cancellation BEFORE acquiring g_engine_mutex so an active chunk aborts promptly.
     g_cancel_requested.store(true, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
     clearEngineLocked();
 }
 

@@ -90,7 +90,7 @@ class StudioViewModel(
     val effectiveText = textFlow.value
     StudioUiState(
       text = effectiveText,
-      tokenEstimate = TokenEstimator.estimate(effectiveText, selected.engine),
+      tokenEstimate = TokenEstimator.estimate(effectiveText, selected.engine, selected.languageCode),
       isOnlineMode = settings.isOnlineMode,
       selectedVoice = selected,
       params = settings.synthesisParams,
@@ -186,9 +186,18 @@ class StudioViewModel(
             audioPlayer.playFile(outFile.absolutePath, state.selectedVoice.name, provider.displayName)
           }
         } else {
-          val modelSpec = ModelCatalog.findModel(state.selectedVoice.modelId)
+          val modelSpec = ModelCatalog.findModel(state.selectedVoice.modelId)?.takeIf { it.isAvailable }
+          if (modelSpec == null) {
+            synthesisFlow.value = SynthesisState.Failed(
+              message = "Offline model '${state.selectedVoice.modelId}' is not installed.",
+              recoverableAction = "open_models",
+            )
+            return@launch
+          }
+
+          modelRepository.ensureEngineDependencies(state.selectedVoice.modelId)
           val paths = modelRepository.resolvePaths(state.selectedVoice.modelId)
-          if (modelSpec == null || paths == null) {
+          if (paths == null) {
             synthesisFlow.value = SynthesisState.Failed(
               message = "Offline model '${state.selectedVoice.modelId}' is not installed.",
               recoverableAction = "open_models",

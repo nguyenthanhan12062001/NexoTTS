@@ -2,16 +2,16 @@
 
 ## Stable Releases
 
-### 1.1.1 (code 1 · pending)
-- Fixed Piper TTS session initialization by correctly resolving .onnx.json as tokens configuration.
-- Automated espeak-ng-data provisioning and robust LFS binary download validation.
+### 1.2.0 (code 3 · pending)
+- Fixed Piper crash on preparing engine with verified k2-fsa espeak-ng-data provisioning and phoneme_id_map tokens.txt generation.
+- Upgraded sherpa-onnx to v1.11.5 and switched Kokoro to csukuangfj/kokoro-int8-multi-lang-v1_0 with English lexicons.
+- Hardened JNI cancellation, C++ exception handling, hardware cluster probing, and Vietnamese text normalization.
 
 _No published releases yet._
 
 ## Beta Releases
 
-### 1.1.1-beta.1 (code 2 · pending)
-- Preview of robust offline TTS initialization and espeak-ng-data auto-unpacking.
+### 1.2.0-beta.1 (code 4 · pending)
+- Preview of Part 1 offline TTS engine fixes (Piper, Kokoro INT8, JNI stability, and Vietnamese text normalization).
 
 _No published releases yet._
-

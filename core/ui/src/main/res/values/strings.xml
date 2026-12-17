@@ -144,14 +144,14 @@
     <string name="settings_checking_updates">Checking…</string>
     <string name="settings_section_about">About</string>
     <string name="settings_about_title">NexoTTS · Nguyen Thanh An+</string>
-    <string name="settings_about_desc">Offline and online text-to-speech studio supporting Piper, Kokoro, and VieNeu-TTS v3 with adaptive CPU/GPU execution.</string>
+    <string name="settings_about_desc">Offline and online text-to-speech studio supporting Piper and Kokoro offline voices alongside cloud TTS engines.</string>
 
     <!-- Hardware Card -->
     <string name="hardware_card_title">Runtime Acceleration</string>
     <string name="hardware_cpu_summary">CPU: %1$d big cores · %2$d threads · %3$s · %4$d MB free RAM</string>
     <string name="hardware_gpu_summary">GPU: %1$s</string>
-    <string name="hardware_gpu_unavailable">No compatible Vulkan GPU detected (using CPU XNNPACK)</string>
-    <string name="hardware_fallback_hint">AUTO enables Vulkan GPU for VieNeu Turbo and automatically falls back to CPU if initialization fails.</string>
+    <string name="hardware_gpu_unavailable">No compatible Vulkan GPU detected (using CPU)</string>
+    <string name="hardware_fallback_hint">Piper and Kokoro always run on CPU for stability. AUTO keeps Vulkan reserved for future GPU-accelerated models.</string>
 
     <!-- Update Dialog -->
     <string name="update_available_title">Update %1$s available</string>

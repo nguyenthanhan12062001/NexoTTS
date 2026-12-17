@@ -22,6 +22,7 @@ data class ResolvedModelPaths(
   val voicesFile: File?,
   val espeakDataDir: File?,
   val codecFile: File?,
+  val lexiconSpec: String? = lexiconFile?.absolutePath,
 )
 
 data class SynthesisProgress(
@@ -73,12 +74,25 @@ class NativeInferenceExecutor(private val context: Context) {
       throw IllegalStateException("Native C++ library (libnexo_tts.so) is not loaded on this device.")
     }
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
-    val chunks = TextChunker.splitIntoChunks(text)
+    val chunks = TextChunker.splitIntoChunks(text, languageCode = model.languageCode)
     if (chunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
     }
 
-    val wantGpu = LocalAccelerationPolicy.useGpu(backendPreference, hw, model.engine)
+    if (model.engine == EngineType.PIPER || model.engine == EngineType.KOKORO) {
+      val tokens = paths.tokensFile
+      if (tokens == null || !tokens.isFile || tokens.length() <= 0L) {
+        throw IllegalStateException("Missing valid tokens.txt for ${model.name}. Please re-download or import tokens.txt.")
+      }
+      if (paths.espeakDataDir == null && paths.lexiconFile == null) {
+        throw IllegalStateException("Missing espeak-ng-data for ${model.name}. Check your internet connection and try again.")
+      }
+    }
+
+    NativeTtsBridge.nativeBeginSession()
+
+    val wantGpu = model.engine == EngineType.VIENEU_TURBO &&
+      LocalAccelerationPolicy.useGpu(backendPreference, hw, model.engine)
     var activeGpu = wantGpu
     var audioEmitted = false
 
@@ -88,12 +102,13 @@ class NativeInferenceExecutor(private val context: Context) {
         modelDir = paths.modelDir.absolutePath,
         modelFile = paths.modelFile.absolutePath,
         tokensFile = paths.tokensFile?.absolutePath.orEmpty(),
-        lexiconFile = paths.lexiconFile?.absolutePath.orEmpty(),
+        lexiconFile = paths.lexiconSpec ?: paths.lexiconFile?.absolutePath.orEmpty(),
         voicesFile = paths.voicesFile?.absolutePath.orEmpty(),
         espeakDataDir = paths.espeakDataDir?.absolutePath.orEmpty(),
         codecFile = paths.codecFile?.absolutePath.orEmpty(),
         numThreads = hw.recommendedThreads,
         useGpu = useGpu,
+        noiseScale = params.noiseScale,
       )
     }
 
@@ -194,7 +209,7 @@ class NativeInferenceExecutor(private val context: Context) {
         durationMs = durationMs,
         sampleRateHz = detectedSampleRate,
         tokensProcessed = totalTokens,
-        backendUsed = if (activeGpu) "GPU (Vulkan)" else "CPU (XNNPACK)",
+        backendUsed = if (activeGpu) "GPU (Vulkan)" else "CPU (${hw.recommendedThreads} threads)",
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()

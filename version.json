@@ -9,31 +9,32 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 2,
+  "latestVersionCode": 4,
   "channels": {
     "stable": {
-      "versionName": "1.1.1",
-      "versionCode": 1,
-      "tag": "v1.1.1",
+      "versionName": "1.2.0",
+      "versionCode": 3,
+      "tag": "v1.2.0",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.1.1 stable release with corrected Piper .onnx.json token resolution and enhanced espeak-ng-data management.",
+      "updateMessage": "NexoTTS v1.2.0 with fixed Piper initialization, Kokoro v1.0 INT8 support, Vietnamese text normalization, and JNI/C++ stability improvements.",
       "releaseNotes": [
-        "Fixed Piper TTS session initialization by correctly resolving .onnx.json as tokens configuration.",
-        "Automated espeak-ng-data provisioning and robust LFS binary download validation."
+        "Fixed Piper crash on preparing engine with verified k2-fsa espeak-ng-data provisioning and phoneme_id_map tokens.txt generation.",
+        "Upgraded sherpa-onnx to v1.11.5 and switched Kokoro to csukuangfj/kokoro-int8-multi-lang-v1_0 with English lexicons.",
+        "Hardened JNI cancellation, C++ exception handling, hardware cluster probing, and Vietnamese text normalization."
       ]
     },
     "beta": {
-      "versionName": "1.1.1-beta.1",
-      "versionCode": 2,
-      "tag": "beta-v1.1.1-beta.1",
+      "versionName": "1.2.0-beta.1",
+      "versionCode": 4,
+      "tag": "beta-v1.2.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.1.1-beta.1 preview channel.",
+      "updateMessage": "NexoTTS v1.2.0-beta.1 preview channel.",
       "releaseNotes": [
-        "Preview of robust offline TTS initialization and espeak-ng-data auto-unpacking."
+        "Preview of Part 1 offline TTS engine fixes (Piper, Kokoro INT8, JNI stability, and Vietnamese text normalization)."
       ]
     }
   },

@@ -152,7 +152,7 @@ fun SettingsScreen(
         SettingsRowItem(
           icon = Icons.Filled.Storage,
           title = stringResource(R.string.title_models),
-          subtitle = "Piper · Kokoro · VieNeu-TTS v3",
+          subtitle = "Piper · Kokoro INT8",
           onClick = onOpenModels,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

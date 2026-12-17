@@ -36,6 +36,7 @@ struct ModelLoadConfig {
     std::string codec_file;
     int num_threads = 4;
     bool use_gpu = false;
+    float noise_scale = 0.667f;
 };
 
 struct SynthesisRequest {

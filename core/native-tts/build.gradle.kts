@@ -14,7 +14,7 @@ val configuredAbis: List<String> = providers.gradleProperty("nexoNativeAbis").or
   ?.map { it.trim() }
   ?.filter { it.isNotEmpty() }
   ?.takeIf { it.isNotEmpty() }
-  ?: listOf("arm64-v8a", "x86_64")
+  ?: listOf("arm64-v8a")
 
 android {
   namespace = "com.nexo.tts.core.nativetts"

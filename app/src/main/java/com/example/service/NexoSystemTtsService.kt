@@ -61,37 +61,44 @@ class NexoSystemTtsService : TextToSpeechService() {
       return
     }
 
-    val modelSpec = ModelCatalog.findModel(voice.modelId)
+    val modelSpec = ModelCatalog.findModel(voice.modelId)?.takeIf { it.isAvailable }
+    if (modelSpec != null) {
+      runCatching { container.modelRepository.ensureEngineDependenciesBlocking(voice.modelId) }
+    }
     val paths = container.modelRepository.resolvePaths(voice.modelId)
     if (modelSpec == null || paths == null) {
       callback.error()
       return
     }
 
+    NativeTtsBridge.nativeBeginSession()
     val hw = NativeTtsBridge.probeHardware(applicationContext)
-    val useGpu = LocalAccelerationPolicy.useGpu(settings.accelerationBackend, hw, modelSpec.engine)
+    val useGpu = modelSpec.engine == com.nexo.tts.core.model.EngineType.VIENEU_TURBO &&
+      LocalAccelerationPolicy.useGpu(settings.accelerationBackend, hw, modelSpec.engine)
     val initialized = NativeTtsBridge.nativeInitModel(
       engineKind = NativeTtsBridge.engineOrdinal(modelSpec.engine),
       modelDir = paths.modelDir.absolutePath,
       modelFile = paths.modelFile.absolutePath,
       tokensFile = paths.tokensFile?.absolutePath.orEmpty(),
-      lexiconFile = paths.lexiconFile?.absolutePath.orEmpty(),
+      lexiconFile = paths.lexiconSpec ?: paths.lexiconFile?.absolutePath.orEmpty(),
       voicesFile = paths.voicesFile?.absolutePath.orEmpty(),
       espeakDataDir = paths.espeakDataDir?.absolutePath.orEmpty(),
       codecFile = paths.codecFile?.absolutePath.orEmpty(),
       numThreads = hw.recommendedThreads,
       useGpu = useGpu,
+      noiseScale = settings.synthesisParams.noiseScale,
     ) || (useGpu && NativeTtsBridge.nativeInitModel(
       engineKind = NativeTtsBridge.engineOrdinal(modelSpec.engine),
       modelDir = paths.modelDir.absolutePath,
       modelFile = paths.modelFile.absolutePath,
       tokensFile = paths.tokensFile?.absolutePath.orEmpty(),
-      lexiconFile = paths.lexiconFile?.absolutePath.orEmpty(),
+      lexiconFile = paths.lexiconSpec ?: paths.lexiconFile?.absolutePath.orEmpty(),
       voicesFile = paths.voicesFile?.absolutePath.orEmpty(),
       espeakDataDir = paths.espeakDataDir?.absolutePath.orEmpty(),
       codecFile = paths.codecFile?.absolutePath.orEmpty(),
       numThreads = hw.recommendedThreads,
       useGpu = false,
+      noiseScale = settings.synthesisParams.noiseScale,
     ))
 
     if (!initialized) {
@@ -102,7 +109,7 @@ class NexoSystemTtsService : TextToSpeechService() {
     val rate = modelSpec.sampleRateHz
     callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
     val speed = (request.speechRate / 100.0f).coerceIn(0.5f, 2.0f)
-    val chunks = TextChunker.splitIntoChunks(text)
+    val chunks = TextChunker.splitIntoChunks(text, languageCode = modelSpec.languageCode)
 
     for (chunk in chunks) {
       if (stopped) break

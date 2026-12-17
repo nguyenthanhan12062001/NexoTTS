@@ -87,33 +87,45 @@ object ModelCatalog {
     ),
     TtsModelSpec(
       id = "kokoro-multi-lang-v1_0",
-      name = "Kokoro v1.0 Multi-Speaker",
+      name = "Kokoro v1.0 Multi-Speaker (INT8)",
       engine = EngineType.KOKORO,
       languageCode = "en",
-      languageLabel = "English / Multi",
-      description = "Expressive StyleTTS2 multi-voice model via sherpa-onnx (k2-fsa packaged).",
-      downloadSizeBytes = 235_000_000L,
-      installedSizeBytes = 330_000_000L,
+      languageLabel = "English (US / UK)",
+      description = "Expressive Kokoro-82M INT8 multi-speaker English model via sherpa-onnx.",
+      downloadSizeBytes = 167_000_000L,
+      installedSizeBytes = 175_000_000L,
       sampleRateHz = 24000,
       supportsStyleSpeaker = true,
       files = listOf(
         ModelArtifactFile(
-          relativePath = "model.onnx",
-          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1.0/resolve/main/model.onnx?download=true",
+          relativePath = "model.int8.onnx",
+          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/main/model.int8.onnx?download=true",
           sha256 = "",
-          bytes = 180_000_000L,
+          bytes = 131_000_000L,
         ),
         ModelArtifactFile(
           relativePath = "tokens.txt",
-          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1.0/resolve/main/tokens.txt?download=true",
+          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/main/tokens.txt?download=true",
           sha256 = "",
-          bytes = 5_000L,
+          bytes = 2_000L,
         ),
         ModelArtifactFile(
           relativePath = "voices.bin",
-          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1.0/resolve/main/voices.bin?download=true",
+          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/main/voices.bin?download=true",
           sha256 = "",
-          bytes = 50_000_000L,
+          bytes = 28_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "lexicon-us-en.txt",
+          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/main/lexicon-us-en.txt?download=true",
+          sha256 = "",
+          bytes = 4_000_000L,
+        ),
+        ModelArtifactFile(
+          relativePath = "lexicon-gb-en.txt",
+          downloadUrl = "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/main/lexicon-gb-en.txt?download=true",
+          sha256 = "",
+          bytes = 4_000_000L,
         ),
       ),
       defaultVoices = listOf(
@@ -152,6 +164,7 @@ object ModelCatalog {
       installedSizeBytes = 295_000_000L,
       sampleRateHz = 24000,
       supportsStyleSpeaker = true,
+      isAvailable = false,
       files = listOf(
         ModelArtifactFile(
           relativePath = "model.onnx",
@@ -184,8 +197,9 @@ object ModelCatalog {
       downloadSizeBytes = 245_000_000L,
       installedSizeBytes = 270_000_000L,
       sampleRateHz = 48000,
-      supportsVoiceCloning = true,
+      supportsVoiceCloning = false,
       supportsStyleSpeaker = true,
+      isAvailable = false,
       files = listOf(
         ModelArtifactFile(
           relativePath = "vieneu-v3-turbo-q8_0.gguf",
@@ -252,7 +266,12 @@ object ModelCatalog {
     ),
   )
 
-  fun allVoices(): List<VoiceProfile> = offlineModels.flatMap { it.defaultVoices } + onlineVoices
+  fun availableOfflineModels(): List<TtsModelSpec> = offlineModels.filter { it.isAvailable }
+
+  fun allVoices(includeUnavailable: Boolean = false): List<VoiceProfile> {
+    val models = if (includeUnavailable) offlineModels else availableOfflineModels()
+    return models.flatMap { it.defaultVoices } + onlineVoices
+  }
 
   fun findModel(modelId: String): TtsModelSpec? = offlineModels.firstOrNull { it.id == modelId }
 }

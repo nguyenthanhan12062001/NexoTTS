@@ -87,6 +87,8 @@ object NativeTtsBridge {
 
   external fun nativeProbeHardwareJson(): String
 
+  external fun nativeBeginSession()
+
   external fun nativeInitModel(
     engineKind: Int,
     modelDir: String,
@@ -98,6 +100,7 @@ object NativeTtsBridge {
     codecFile: String,
     numThreads: Int,
     useGpu: Boolean,
+    noiseScale: Float = 0.667f,
   ): Boolean
 
   external fun nativeSynthesizeChunk(

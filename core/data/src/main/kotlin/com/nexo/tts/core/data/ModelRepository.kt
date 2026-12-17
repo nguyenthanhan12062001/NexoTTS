@@ -52,6 +52,7 @@ class ModelRepository(private val context: Context) {
     val dir = modelDirectory(modelId)
     if (!dir.isDirectory) return false
     val spec = ModelCatalog.findModel(modelId) ?: return false
+    if (!spec.isAvailable) return false
     val okFile = File(dir, ".installed.ok")
     if (!okFile.isFile) return false
     return spec.files.all { file ->
@@ -61,25 +62,34 @@ class ModelRepository(private val context: Context) {
 
   fun resolvePaths(modelId: String): ResolvedModelPaths? {
     val spec = ModelCatalog.findModel(modelId) ?: return null
+    if (!spec.isAvailable) return null
     val dir = modelDirectory(modelId)
-    val modelFile = dir.listFiles()?.firstOrNull {
-      it.isFile && (it.name.endsWith(".onnx") && !it.name.contains("codec") || it.name.endsWith(".gguf"))
+    if (!dir.isDirectory) return null
+
+    val sortedFiles = dir.listFiles()?.sortedBy { it.name }.orEmpty()
+    val expectedPrimary = spec.files
+      .map { it.relativePath }
+      .firstOrNull { (it.endsWith(".onnx") && !it.contains("codec")) || it.endsWith(".gguf") }
+      ?.let { File(dir, it) }
+      ?.takeIf { it.isFile && it.length() > 0L }
+
+    val modelFile = expectedPrimary ?: sortedFiles.firstOrNull {
+      it.isFile && ((it.name.endsWith(".onnx") && !it.name.contains("codec")) || it.name.endsWith(".gguf"))
     } ?: return null
 
-    val tokens = dir.listFiles()?.firstOrNull { it.name == "tokens.txt" }
-      ?: dir.listFiles()?.firstOrNull { it.name.endsWith(".onnx.json") }
-    val lexicon = dir.listFiles()?.firstOrNull { it.name.startsWith("lexicon") && it.name.endsWith(".txt") }
-    val voices = dir.listFiles()?.firstOrNull { it.name == "voices.bin" }
+    val tokens = EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+    val lexiconFiles = sortedFiles.filter { it.isFile && it.name.startsWith("lexicon") && it.name.endsWith(".txt") && it.length() > 0L }
+    val lexicon = lexiconFiles.firstOrNull()
+    val lexiconSpec = lexiconFiles.takeIf { it.isNotEmpty() }?.joinToString(",") { it.absolutePath }
+    val voices = File(dir, "voices.bin").takeIf { it.isFile && it.length() > 0L }
     val globalEspeak = File(context.filesDir, "espeak-ng-data")
     val localEspeak = File(dir, "espeak-ng-data")
     val espeak = when {
-      File(globalEspeak, "phontab").isFile -> globalEspeak
-      File(localEspeak, "phontab").isFile -> localEspeak
-      globalEspeak.isDirectory -> globalEspeak
-      localEspeak.isDirectory -> localEspeak
-      else -> globalEspeak
+      EspeakDataProvisioner.isValid(globalEspeak) -> globalEspeak
+      EspeakDataProvisioner.isValid(localEspeak) -> localEspeak
+      else -> null
     }
-    val codec = dir.listFiles()?.firstOrNull { it.name.contains("codec") && it.name.endsWith(".onnx") }
+    val codec = sortedFiles.firstOrNull { it.isFile && it.name.contains("codec") && it.name.endsWith(".onnx") }
 
     return ResolvedModelPaths(
       modelDir = dir,
@@ -89,7 +99,38 @@ class ModelRepository(private val context: Context) {
       voicesFile = voices,
       espeakDataDir = espeak,
       codecFile = codec,
+      lexiconSpec = lexiconSpec,
     )
+  }
+
+  suspend fun ensureEngineDependencies(modelId: String) = withContext(Dispatchers.IO) {
+    val spec = ModelCatalog.findModel(modelId) ?: return@withContext
+    if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER ||
+      spec.engine == com.nexo.tts.core.model.EngineType.KOKORO
+    ) {
+      val dir = modelDirectory(modelId)
+      val localEspeak = File(dir, "espeak-ng-data")
+      val globalEspeak = File(context.filesDir, "espeak-ng-data")
+      if (!EspeakDataProvisioner.isValid(localEspeak) && !EspeakDataProvisioner.isValid(globalEspeak)) {
+        EspeakDataProvisioner.ensureInstalled(context)
+      }
+      EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+    }
+  }
+
+  fun ensureEngineDependenciesBlocking(modelId: String) {
+    val spec = ModelCatalog.findModel(modelId) ?: return
+    if (spec.engine == com.nexo.tts.core.model.EngineType.PIPER ||
+      spec.engine == com.nexo.tts.core.model.EngineType.KOKORO
+    ) {
+      val dir = modelDirectory(modelId)
+      val localEspeak = File(dir, "espeak-ng-data")
+      val globalEspeak = File(context.filesDir, "espeak-ng-data")
+      if (!EspeakDataProvisioner.isValid(localEspeak) && !EspeakDataProvisioner.isValid(globalEspeak)) {
+        EspeakDataProvisioner.ensureInstalled(context)
+      }
+      EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
+    }
   }
 
   fun enqueueDownload(modelId: String) {
@@ -124,6 +165,7 @@ class ModelRepository(private val context: Context) {
         imported++
       }
       if (imported > 0) {
+        EspeakDataProvisioner.resolveOrGenerateTokensFile(dir)
         File(dir, ".installed.ok").writeText("imported=${System.currentTimeMillis()}\n")
       }
       imported

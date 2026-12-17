@@ -63,4 +63,26 @@ class CoreModelTest {
     assertFalse(LocalAccelerationPolicy.retryOnCpu(gpuUsed = true, audioChunkEmitted = true, cancelled = false))
     assertFalse(LocalAccelerationPolicy.retryOnCpu(gpuUsed = true, audioChunkEmitted = false, cancelled = true))
   }
+
+  @Test
+  fun `text chunker preserves paragraph newlines and normalizes Vietnamese abbreviations and units`() {
+    val raw = "Họp tại TP.HCM ngày 2/9/2026.\nĐi bộ 5km đạt 50% mục tiêu."
+    val chunks = TextChunker.splitIntoChunks(raw, maxCharsPerChunk = 220, languageCode = "vi")
+
+    assertEquals(2, chunks.size)
+    assertTrue(chunks[0].text.contains("thành phố Hồ Chí Minh"))
+    assertTrue(chunks[0].text.contains("ngày hai tháng chín năm hai nghìn không trăm hai mươi sáu"))
+    assertTrue(chunks[1].text.contains("năm ki lô mét"))
+    assertTrue(chunks[1].text.contains("năm mươi phần trăm"))
+  }
+
+  @Test
+  fun `text chunker leaves English numbers unexpanded when language is en`() {
+    val raw = "Meeting in St. Louis on 2026-09-02.\nRun 5km today."
+    val chunks = TextChunker.splitIntoChunks(raw, maxCharsPerChunk = 220, languageCode = "en")
+
+    assertEquals(2, chunks.size)
+    assertTrue(chunks[0].text.contains("2026-09-02"))
+    assertFalse(chunks[0].text.contains("nghìn"))
+  }
 }

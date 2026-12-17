@@ -144,14 +144,14 @@
     <string name="settings_checking_updates">Đang kiểm tra…</string>
     <string name="settings_section_about">Giới thiệu</string>
     <string name="settings_about_title">NexoTTS · Nguyen Thanh An+</string>
-    <string name="settings_about_desc">Công cụ chuyển văn bản thành giọng nói hỗ trợ cả Offline và Online (Piper, Kokoro, VieNeu-TTS v3), cho phép chọn giọng đọc, tùy chỉnh cách đọc, tạo và quản lý tệp âm thanh.</string>
+    <string name="settings_about_desc">Công cụ chuyển văn bản thành giọng nói hỗ trợ cả Offline (Piper, Kokoro) và Online, cho phép chọn giọng đọc, tùy chỉnh cách đọc, tạo và quản lý tệp âm thanh.</string>
 
     <!-- Card Phần cứng -->
     <string name="hardware_card_title">Tăng tốc phần cứng</string>
     <string name="hardware_cpu_summary">CPU: %1$d nhân lớn · %2$d luồng · %3$s · còn %4$d MB RAM</string>
     <string name="hardware_gpu_summary">GPU: %1$s</string>
-    <string name="hardware_gpu_unavailable">Không phát hiện GPU Vulkan tương thích (dùng CPU XNNPACK)</string>
-    <string name="hardware_fallback_hint">Chế độ AUTO bật Vulkan GPU cho VieNeu Turbo và tự động chuyển về CPU nếu khởi tạo lỗi.</string>
+    <string name="hardware_gpu_unavailable">Không phát hiện GPU Vulkan tương thích (dùng CPU)</string>
+    <string name="hardware_fallback_hint">Piper và Kokoro luôn chạy trên CPU để ổn định. Chế độ AUTO dành sẵn Vulkan cho các model hỗ trợ GPU sau này.</string>
 
     <!-- Hộp thoại cập nhật -->
     <string name="update_available_title">Có bản cập nhật %1$s</string>

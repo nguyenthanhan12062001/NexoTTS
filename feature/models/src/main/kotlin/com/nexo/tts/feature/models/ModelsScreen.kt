@@ -20,11 +20,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -77,10 +75,6 @@ fun ModelsScreen(
     importTargetModelId = null
   }
 
-  val cloningWavPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) viewModel.importCloningSample(uri)
-  }
-
   LaunchedEffect(state.statusMessage) {
     state.statusMessage?.let {
       snackbarHostState.showSnackbar(it)
@@ -89,7 +83,10 @@ fun ModelsScreen(
   }
 
   val grouped = remember(state.models) {
-    state.models.groupBy { it.spec.engine.groupRank() }.toSortedMap()
+    state.models
+      .filter { it.spec.isAvailable }
+      .groupBy { it.spec.engine.groupRank() }
+      .toSortedMap()
   }
 
   Scaffold(
@@ -140,41 +137,6 @@ fun ModelsScreen(
             },
             onDelete = { deleteTarget = item },
           )
-        }
-      }
-
-      // Voice cloning sample manager for VieNeu-TTS v3 Turbo
-      item(key = "cloning_section") {
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Text(stringResource(R.string.control_voice_cloning), style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              FilterChip(
-                selected = state.activeCloningPath == null,
-                onClick = { viewModel.selectCloningSample(null) },
-                label = { Text(stringResource(R.string.control_voice_cloning_none)) },
-              )
-              state.cloningSamples.forEach { sample ->
-                FilterChip(
-                  selected = state.activeCloningPath == sample.absolutePath,
-                  onClick = { viewModel.selectCloningSample(sample.absolutePath) },
-                  label = { Text(sample.name, maxLines = 1) },
-                )
-              }
-            }
-            OutlinedButton(onClick = { cloningWavPicker.launch(arrayOf("audio/wav", "audio/*")) }) {
-              Icon(Icons.Filled.FolderOpen, contentDescription = null)
-              Spacer(Modifier.width(8.dp))
-              Text(stringResource(R.string.control_pick_cloning_wav))
-            }
-          }
         }
       }
     }

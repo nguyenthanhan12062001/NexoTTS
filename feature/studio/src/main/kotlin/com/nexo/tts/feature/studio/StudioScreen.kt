@@ -375,21 +375,6 @@ fun StudioScreen(
                 )
               }
 
-              if (state.selectedVoice.engine == EngineType.VIENEU_TURBO) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(stringResource(R.string.control_voice_cloning), style = MaterialTheme.typography.bodyMedium)
-                  val refName = state.params.referenceAudioPath?.substringAfterLast('/')
-                    ?: stringResource(R.string.control_voice_cloning_none)
-                  TextButton(onClick = onOpenModels) {
-                    Text(refName, maxLines = 1)
-                  }
-                }
-              }
-
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                   onClick = {
