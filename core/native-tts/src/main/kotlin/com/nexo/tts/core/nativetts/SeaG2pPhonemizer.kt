@@ -2,198 +2,449 @@ package com.nexo.tts.core.nativetts
 
 import java.io.File
 import java.text.Normalizer
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /**
- * G2P phonemizer backed by `sea_g2p.bin` (`SeapPhonemeDict`) + Unicode/translit sanitization
- * and clean Vietnamese/English OOV fallback matching VieNeu-TTS v3 Nano phoneme vocabulary.
+ * Pure Kotlin port of `sea-g2p/src/g2p/mod.rs` (`G2PEngine`):
+ * - Mixed Vietnamese/English dictionary lookup via `sea_g2p.bin` (`SeapPhonemeDict`)
+ * - Bidirectional word-distance language propagation (`propagateLanguage`) for `common` tokens
+ * - Dynamic-programming OOV word segmentation (`segmentOov`) weighted by `EnTopWords`
+ * - Character-by-character fallback (`charFallback`)
+ * - Atomic preservation of VieNeu `<|emotion_k|>` tags and explicit `<en>...</en>` spans
  */
 class SeaG2pPhonemizer(
   private val dict: SeapPhonemeDict,
 ) {
-  companion object {
-    fun load(dictFile: File): SeaG2pPhonemizer = SeaG2pPhonemizer(SeapPhonemeDict.load(dictFile))
+  private data class Token(
+    var lang: String,
+    val content: String,
+    val fixedPhone: String? = null,
+    val viPhone: String? = null,
+    val enPhone: String? = null,
+    val isCommon: Boolean = false,
+    val isExplicitEn: Boolean = false,
+  )
 
-    private val reEmotionTag = Regex("""<\|emotion_\d+\|>""")
-    private val reEnSpan = Regex("""<en>(.*?)</en>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val reAttachPunct = setOf('.', ',', '!', '?', ';', ':')
-    private val reWordOrPunct = Regex("""<\|emotion_\d+\|>|[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[.,!?;:\-–—]+""")
+  private data class SegPath(
+    val cost: Int,
+    val top: Int,
+    val lens: List<Int>,
+    val phones: List<String>,
+  )
 
-    private val viLetterSet: Set<Char> = (
-      "aàảãáạăằẳẵắặâầẩẫấậbcdđeèẻẽéẹêềểễếệfghiìỉĩíịjklmnoòỏõóọôồổỗốộơờởỡớợpqrstuùủũúụưừửữứựvwxyỳỷỹýỵz" +
-        "AÀẢÃÁẠĂẰẲẴẮẶÂẦẨẪẤẬBCDĐEÈẺẼÉẸÊỀỂỄẾỆFGHIÌỈĨÍỊJKLMNOÒỎÕÓỌÔỒỔỖỐỘƠỜỞỠỚỢPQRSTUÙỦŨÚỤƯỪỬỮỨỰVWXYỲỶỸÝỴZ"
-      ).toSet()
+  private val mergedLock = ReentrantReadWriteLock()
+  private val mergedCache = HashMap<String, String>(2048)
+  private val missingMerged = HashSet<String>()
 
-    private val irreducibleLatinFold: Map<Char, String> = mapOf(
-      'ß' to "ss", 'ẞ' to "SS",
-      'ø' to "o", 'Ø' to "O", 'ǿ' to "o", 'Ǿ' to "O",
-      'æ' to "ae", 'Æ' to "AE",
-      'œ' to "oe", 'Œ' to "OE",
-      'ł' to "l", 'Ł' to "L",
-      'þ' to "th", 'Þ' to "TH",
-      'ð' to "d", 'Ð' to "D",
-      'ħ' to "h", 'Ħ' to "H",
-      'ŧ' to "t", 'Ŧ' to "T",
-      'ı' to "i", 'ĸ' to "k",
-      'ŋ' to "ng", 'Ŋ' to "NG",
-      'ĳ' to "ij", 'Ĳ' to "IJ",
-      'ŀ' to "l", 'Ŀ' to "L",
-      'ŉ' to "n", 'ſ' to "s",
-    )
+  private val commonLock = ReentrantReadWriteLock()
+  private val commonCache = HashMap<String, Pair<String, String>>(1024)
+  private val missingCommon = HashSet<String>()
 
-    private val asciiSpellOutVi: Map<Char, String> = mapOf(
-      'a' to "a", 'b' to "bê", 'c' to "xê", 'd' to "đê", 'e' to "e",
-      'f' to "ép", 'g' to "gờ", 'h' to "hát", 'i' to "i", 'j' to "gi",
-      'k' to "ca", 'l' to "lờ", 'm' to "mờ", 'n' to "nờ", 'o' to "o",
-      'p' to "pê", 'q' to "quy", 'r' to "rờ", 's' to "ét", 't' to "tê",
-      'u' to "u", 'v' to "vê", 'w' to "vê đúp", 'x' to "ích", 'y' to "i", 'z' to "dét",
-    )
-  }
+  private val segLock = ReentrantReadWriteLock()
+  private val segmentationCache = HashMap<String, String?>(512)
 
   /**
-   * Phonemizes a pre-normalized chunk (which may include `<|emotion_k|>` and `<en>...</en>`).
+   * Sanitizes Unicode, folds non-Vietnamese foreign Latin letters, and runs `sea-g2p` phonemization
+   * on a chunk that may contain `<|emotion_k|>` and `<en>...</en>` tags.
    */
   fun phonemizeChunk(chunkText: String): String {
     val prepared = foldForeignLetters(sanitizeUnicode(chunkText))
     if (prepared.isBlank()) return ""
-
-    // Detect if chunk looks predominantly English (for `common` disambiguation)
-    val asciiWords = Regex("""\b[a-z]{2,}\b""").findAll(prepared).map { it.value }.toList()
-    val hasViDiacritics = prepared.any { it !in '\u0000'..'\u007F' && it.isLetter() }
-    val enCount = asciiWords.count { dict.hasEnglish(it) }
-    val enContext = !hasViDiacritics && enCount >= 2
-
-    val sb = StringBuilder()
-    var lastIdx = 0
-    for (enMatch in reEnSpan.findAll(prepared)) {
-      if (enMatch.range.first > lastIdx) {
-        appendSpanPhonemes(sb, prepared.substring(lastIdx, enMatch.range.first), forceEn = enContext)
-      }
-      appendSpanPhonemes(sb, enMatch.groupValues[1], forceEn = true)
-      lastIdx = enMatch.range.last + 1
-    }
-    if (lastIdx < prepared.length) {
-      appendSpanPhonemes(sb, prepared.substring(lastIdx), forceEn = enContext)
-    }
-    return sb.toString().trim()
+    return phonemize(prepared)
   }
 
-  private fun appendSpanPhonemes(sb: StringBuilder, text: String, forceEn: Boolean) {
-    for (m in reWordOrPunct.findAll(text)) {
-      val tok = m.value
-      if (reEmotionTag.matches(tok)) {
-        appendPhonemeToken(sb, tok, attachLeft = false)
-        continue
-      }
-
-      val mappedPunct = normalizePunctToken(tok)
-      if (mappedPunct != null) {
-        if (mappedPunct.isNotEmpty()) {
-          appendPhonemeToken(sb, mappedPunct, attachLeft = mappedPunct[0] in reAttachPunct)
-        }
-        continue
-      }
-
-      val lower = Normalizer.normalize(tok.lowercase(), Normalizer.Form.NFC)
-      val ph = lookupToken(lower, preferEnglish = forceEn)
-      if (ph.isNotEmpty()) {
-        appendPhonemeToken(sb, ph, attachLeft = false)
-      }
-    }
-  }
-
-  private fun lookupToken(wordLower: String, preferEnglish: Boolean): String {
-    dict.lookupCommon(wordLower)?.let { (vi, en) ->
-      return (if (preferEnglish && en.isNotBlank()) en else vi).removePrefix("<en>").trim()
-    }
-    dict.lookupMerged(wordLower)?.let { raw ->
-      return raw.removePrefix("<en>").trim()
-    }
-
-    // Handle hyphen/apostrophe compounds (e.g. "text-to-speech", "don't")
-    if (wordLower.contains('-') || wordLower.contains('’') || wordLower.contains('\'')) {
-      val normalizedApos = wordLower.replace('’', '\'')
-      if (normalizedApos != wordLower) {
-        dict.lookupCommon(normalizedApos)?.let { (vi, en) ->
-          return (if (preferEnglish && en.isNotBlank()) en else vi).removePrefix("<en>").trim()
-        }
-        dict.lookupMerged(normalizedApos)?.let { return it.removePrefix("<en>").trim() }
-      }
-      val subParts = normalizedApos.split('-', '\'').filter { it.isNotEmpty() }
-      if (subParts.size > 1) {
-        val joined = subParts.mapNotNull { part ->
-          dict.lookupCommon(part)?.let { (vi, en) ->
-            (if (preferEnglish && en.isNotBlank()) en else vi).removePrefix("<en>").trim()
-          } ?: dict.lookupMerged(part)?.removePrefix("<en>")?.trim()
-            ?: fallbackSingleToken(part, preferEnglish)
-        }
-        if (joined.isNotEmpty()) return joined.joinToString(" ")
-      }
-    }
-
-    return fallbackSingleToken(wordLower, preferEnglish)
-  }
-
-  private fun fallbackSingleToken(wordLower: String, preferEnglish: Boolean): String {
-    if (wordLower.all { it in 'a'..'z' } && !preferEnglish && wordLower.length <= 2) {
-      val spelled = wordLower.mapNotNull { ch ->
-        val viLetter = asciiSpellOutVi[ch] ?: return@mapNotNull null
-        dict.lookupMerged(viLetter)?.removePrefix("<en>")?.trim() ?: viLetter
-      }
-      if (spelled.isNotEmpty()) return spelled.joinToString(" ")
-    }
-    return fallbackGraphemePhonemize(wordLower)
-  }
-
-  private fun fallbackGraphemePhonemize(word: String): String {
-    val nfd = Normalizer.normalize(word, Normalizer.Form.NFD)
-    val base = StringBuilder()
-    var tone = "1"
-    for (ch in nfd) {
-      when (ch) {
-        '\u0300' -> tone = "2" // huyền
-        '\u0309' -> tone = "4" // hỏi
-        '\u0303' -> tone = "5" // ngã
-        '\u0301' -> tone = "3" // sắc (in VieNeu vocab mapped via 'ɜ' or plain)
-        '\u0323' -> tone = "6" // nặng
-        '\u0306', '\u0302', '\u031B' -> base.append(ch)
-        else -> if (ch.code !in 0x0300..0x036F) base.append(ch)
-      }
-    }
-    val recomposed = Normalizer.normalize(base.toString(), Normalizer.Form.NFC)
-      .replace("đ", "d")
-      .replace("ă", "a")
-      .replace("â", "a")
-      .replace("ê", "e")
-      .replace("ô", "o")
-      .replace("ơ", "ə")
-      .replace("ư", "u")
-    val cleaned = recomposed.filter { it in 'a'..'z' || it == 'ə' || it == 'd' }
-    if (cleaned.isEmpty()) return ""
-    val toneSymbol = if (tone == "3") "ɜ" else if (tone == "1") "" else tone
-    return "ˈ$cleaned$toneSymbol"
-  }
-
-  private fun normalizePunctToken(tok: String): String? {
-    if (tok.any { it.isLetterOrDigit() }) return null
-    val first = tok.firstOrNull { it in ".!?…,:;-–—" } ?: return ""
-    return when (first) {
-      '!', '?' -> first.toString()
-      '.', '…' -> "."
-      ',', ';', ':' -> ","
-      '-', '–', '—' -> ","
-      else -> ""
-    }
-  }
-
-  private fun appendPhonemeToken(sb: StringBuilder, token: String, attachLeft: Boolean) {
-    if (token.isEmpty()) return
-    if (sb.isEmpty()) {
-      sb.append(token)
-    } else if (attachLeft) {
-      sb.append(token)
+  /**
+   * Direct port of `G2PEngine::phonemize` from `sea-g2p/src/g2p/mod.rs`.
+   */
+  fun phonemize(text: String): String {
+    if (text.isBlank()) return ""
+    val normalizedApos = if (text.indexOf('\u2019') >= 0 || text.indexOf('\u2018') >= 0) {
+      text.replace('\u2019', '\'').replace('\u2018', '\'')
     } else {
-      sb.append(' ').append(token)
+      text
     }
+
+    val tokens = ArrayList<Token>()
+    for (cap in reToken.findAll(normalizedApos)) {
+      val emotionTag = cap.groups[1]?.value
+      val enTag = cap.groups[2]?.value
+      val word = cap.groups[3]?.value
+      val punct = cap.groups[4]?.value
+
+      when {
+        emotionTag != null -> {
+          tokens.add(
+            Token(
+              lang = LANG_EMOTION,
+              content = emotionTag,
+              fixedPhone = emotionTag,
+            ),
+          )
+        }
+
+        enTag != null -> {
+          val content = reTagStrip.replace(enTag, "").trim()
+          for (scall in reTagContent.findAll(content)) {
+            val sw = scall.groups[1]?.value
+            val sp = scall.groups[2]?.value
+            if (sw != null) {
+              val lw = sw.lowercase()
+              var phoneVal: String? = null
+              val merged = cachedLookupMerged(lw)
+              if (merged != null) {
+                phoneVal = merged.replace("<en>", "").trim()
+              } else {
+                val common = cachedLookupCommon(lw)
+                if (common != null && common.second.isNotEmpty()) {
+                  phoneVal = common.second.replace("<en>", "").trim()
+                }
+              }
+              tokens.add(
+                Token(
+                  lang = LANG_EN,
+                  content = sw,
+                  fixedPhone = phoneVal,
+                  isExplicitEn = true,
+                ),
+              )
+            } else if (sp != null) {
+              tokens.add(
+                Token(
+                  lang = LANG_PUNCT,
+                  content = sp,
+                  fixedPhone = sp,
+                  isExplicitEn = true,
+                ),
+              )
+            }
+          }
+        }
+
+        word != null -> {
+          val lw = word.lowercase()
+          val merged = cachedLookupMerged(lw)
+          if (merged != null) {
+            val lang = if ("<en>" in merged) LANG_EN else LANG_VI
+            tokens.add(
+              Token(
+                lang = lang,
+                content = word,
+                fixedPhone = merged.replace("<en>", "").trim(),
+                isExplicitEn = false,
+              ),
+            )
+          } else {
+            val common = cachedLookupCommon(lw)
+            if (common != null) {
+              tokens.add(
+                Token(
+                  lang = LANG_COMMON,
+                  content = word,
+                  viPhone = common.first.trim(),
+                  enPhone = common.second.replace("<en>", "").trim(),
+                  isCommon = true,
+                  isExplicitEn = false,
+                ),
+              )
+            } else {
+              val hasViAccent = lw.any { it in viAccentsSet }
+              tokens.add(
+                Token(
+                  lang = if (hasViAccent) LANG_VI else LANG_EN,
+                  content = word,
+                  isExplicitEn = false,
+                ),
+              )
+            }
+          }
+        }
+
+        punct != null -> {
+          tokens.add(
+            Token(
+              lang = LANG_PUNCT,
+              content = punct,
+              fixedPhone = punct,
+              isExplicitEn = false,
+            ),
+          )
+        }
+      }
+    }
+
+    propagateLanguage(tokens)
+
+    val result = ArrayList<String>(tokens.size)
+    for (t in tokens) {
+      when (t.lang) {
+        LANG_EMOTION -> result.add(t.content)
+        LANG_PUNCT -> {
+          val mapped = mapPunct(t.content)
+          if (mapped != null) result.add(mapped)
+        }
+        else -> {
+          val phone = if (t.isCommon) {
+            if (t.lang == LANG_EN) {
+              if (t.content.lowercase() == "a" && !t.isExplicitEn) {
+                "ɐ"
+              } else {
+                t.enPhone.orEmpty()
+              }
+            } else {
+              t.viPhone.orEmpty()
+            }
+          } else if (t.fixedPhone != null) {
+            if (t.lang == LANG_EN && t.content.lowercase() == "a" && !t.isExplicitEn) {
+              "ɐ"
+            } else {
+              t.fixedPhone
+            }
+          } else {
+            val lw = t.content.lowercase()
+            segmentOov(lw, t.lang) ?: charFallback(t.content, t.lang)
+          }
+          result.add(phone.trim())
+        }
+      }
+    }
+
+    var joined = result.joinToString(" ")
+      .replace(" .", ".")
+      .replace(" ,", ",")
+      .replace(" !", "!")
+      .replace(" ?", "?")
+      .replace(" ;", ";")
+      .replace(" :", ":")
+    while (joined.contains("..")) joined = joined.replace("..", ".")
+    while (joined.contains(",,")) joined = joined.replace(",,", ",")
+    return joined
+  }
+
+  private fun cachedLookupMerged(word: String): String? {
+    mergedLock.read {
+      mergedCache[word]?.let { return it }
+      if (word in missingMerged) return null
+    }
+    val found = dict.lookupMerged(word)
+    mergedLock.write {
+      if (found != null) {
+        if (mergedCache.size >= 10_000) mergedCache.clear()
+        mergedCache[word] = found
+      } else if (missingMerged.size < 50_000) {
+        missingMerged.add(word)
+      }
+    }
+    return found
+  }
+
+  private fun cachedLookupCommon(word: String): Pair<String, String>? {
+    commonLock.read {
+      commonCache[word]?.let { return it }
+      if (word in missingCommon) return null
+    }
+    val found = dict.lookupCommon(word)
+    commonLock.write {
+      if (found != null) {
+        if (commonCache.size >= 5_000) commonCache.clear()
+        commonCache[word] = found
+      } else if (missingCommon.size < 50_000) {
+        missingCommon.add(word)
+      }
+    }
+    return found
+  }
+
+  private fun resolveSegmentPhone(segment: String, lang: String): String? {
+    val lw = segment.lowercase()
+    cachedLookupMerged(lw)?.let { p ->
+      return p.replace("<en>", "").trim()
+    }
+    cachedLookupCommon(lw)?.let { (vi, en) ->
+      return if (lang == LANG_EN && en.isNotEmpty()) {
+        en.replace("<en>", "").trim()
+      } else if (vi.isNotEmpty()) {
+        vi.trim()
+      } else {
+        en.replace("<en>", "").trim()
+      }
+    }
+    return null
+  }
+
+  private fun segmentOov(word: String, lang: String): String? {
+    val cacheKey = "${word}_$lang"
+    segLock.read {
+      if (segmentationCache.containsKey(cacheKey)) {
+        return segmentationCache[cacheKey]
+      }
+    }
+
+    val n = word.length
+    val dp = arrayOfNulls<SegPath>(n + 1)
+    dp[0] = SegPath(cost = 0, top = 0, lens = emptyList(), phones = emptyList())
+
+    for (i in 0 until n) {
+      val base = dp[i] ?: continue
+      for (j in (i + 1)..n) {
+        val segment = word.substring(i, j)
+        val segLen = j - i
+
+        var phone: String? = null
+        var cost = 1
+        if (hasVowelAndConsonant(segment)) {
+          val p = resolveSegmentPhone(segment, lang)
+          if (p != null) {
+            val primary = p.count { it == 'ˈ' }
+            val total = primary + p.count { it == 'ˌ' }
+            if ((segLen <= 4 && total >= 2) || primary >= 2) {
+              cost = JUNK_COST + segLen
+            }
+            phone = p
+          }
+        }
+        if (phone == null && segLen <= 3) {
+          val spelled = charFallback(segment, lang)
+          if (spelled.trim().isNotEmpty()) {
+            phone = spelled
+            cost = JUNK_COST + segLen
+          }
+        }
+        val resolvedPhone = phone ?: continue
+
+        val cand = SegPath(
+          cost = base.cost + cost,
+          top = base.top + if (segment in EnTopWords.words) 1 else 0,
+          lens = base.lens + segLen,
+          phones = base.phones + resolvedPhone,
+        )
+        val existing = dp[j]
+        if (existing == null || isBetterPath(cand, existing)) {
+          dp[j] = cand
+        }
+      }
+    }
+
+    val result = dp[n]?.phones?.joinToString(" ")
+    segLock.write {
+      if (segmentationCache.size >= 5_000) segmentationCache.clear()
+      segmentationCache[cacheKey] = result
+    }
+    return result
+  }
+
+  private fun isBetterPath(a: SegPath, b: SegPath): Boolean {
+    if (a.cost != b.cost) return a.cost < b.cost
+    if (a.top != b.top) return a.top > b.top
+    val minLen = minOf(a.lens.size, b.lens.size)
+    for (k in 0 until minLen) {
+      val ax = a.lens[a.lens.size - 1 - k]
+      val bx = b.lens[b.lens.size - 1 - k]
+      if (ax != bx) return ax > bx
+    }
+    return a.lens.size < b.lens.size
+  }
+
+  private fun charFallback(content: String, lang: String): String {
+    val sb = StringBuilder()
+    for (c in content) {
+      val cl = c.lowercase()
+      val merged = cachedLookupMerged(cl)
+      if (merged != null) {
+        sb.append(merged.replace("<en>", "").trim())
+      } else {
+        val common = cachedLookupCommon(cl)
+        if (common != null) {
+          val (v, e) = common
+          val chosen = if (lang == LANG_EN && e.isNotEmpty()) {
+            e
+          } else if (v.isNotEmpty()) {
+            v
+          } else {
+            e
+          }
+          sb.append(chosen.replace("<en>", "").trim())
+        } else {
+          sb.append(cl)
+        }
+      }
+    }
+    return sb.toString()
+  }
+
+  private fun propagateLanguage(tokens: MutableList<Token>) {
+    val n = tokens.size
+    val defaultLang = if (tokens.any { it.lang == LANG_VI }) LANG_VI else LANG_EN
+
+    var i = 0
+    while (i < n) {
+      if (tokens[i].lang == LANG_COMMON) {
+        val start = i
+        while (i < n && tokens[i].lang == LANG_COMMON) i++
+        val end = i - 1
+
+        var leftAnchor: String? = null
+        var leftDist = 999
+        var dLeft = 0
+        for (l in (start - 1) downTo 0) {
+          if (isStopPunct(tokens[l])) break
+          if (tokens[l].lang == LANG_PUNCT || tokens[l].lang == LANG_EMOTION) continue
+          dLeft++
+          if (tokens[l].lang == LANG_VI || tokens[l].lang == LANG_EN) {
+            leftAnchor = tokens[l].lang
+            leftDist = dLeft
+            break
+          }
+        }
+
+        var rightAnchor: String? = null
+        var rightDist = 999
+        var dRight = 0
+        for (r in (end + 1) until n) {
+          if (isStopPunct(tokens[r])) break
+          if (tokens[r].lang == LANG_PUNCT || tokens[r].lang == LANG_EMOTION) continue
+          dRight++
+          if (tokens[r].lang == LANG_VI || tokens[r].lang == LANG_EN) {
+            rightAnchor = tokens[r].lang
+            rightDist = dRight
+            break
+          }
+        }
+
+        val finalLang = when {
+          leftAnchor != null && rightAnchor != null -> when {
+            rightDist < leftDist -> rightAnchor
+            leftDist < rightDist -> leftAnchor
+            else -> {
+              val runIsBareLetters = (start..end).all { idx ->
+                val c = tokens[idx].content
+                c.codePointCount(0, c.length) == 1
+              }
+              if (!runIsBareLetters && (leftAnchor == LANG_EN || rightAnchor == LANG_EN)) {
+                LANG_EN
+              } else {
+                rightAnchor
+              }
+            }
+          }
+          leftAnchor != null -> leftAnchor
+          rightAnchor != null -> rightAnchor
+          else -> defaultLang
+        }
+
+        for (idx in start..end) {
+          tokens[idx].lang = finalLang
+        }
+      } else {
+        i++
+      }
+    }
+  }
+
+  private fun isStopPunct(t: Token): Boolean {
+    if (t.content.length != 1) return false
+    return t.content[0] in ".!?;:()[]{}"
   }
 
   internal fun sanitizeUnicode(text: String): String {
@@ -240,5 +491,79 @@ class SeaG2pPhonemizer(
       }
     }
     return out.toString()
+  }
+
+  companion object {
+    private const val LANG_VI = "vi"
+    private const val LANG_EN = "en"
+    private const val LANG_COMMON = "common"
+    private const val LANG_PUNCT = "punct"
+    private const val LANG_EMOTION = "emotion"
+    private const val JUNK_COST = 4
+
+    fun load(dictFile: File): SeaG2pPhonemizer = SeaG2pPhonemizer(SeapPhonemeDict.load(dictFile))
+
+    private val reToken = Regex(
+      """(<\|emotion_\d+\|>)|(<en>.*?</en>)|([\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*)|([^\p{L}\p{N}_\s])""",
+      setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val reTagContent = Regex("""([\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*)|([^\p{L}\p{N}_\s])""")
+    private val reTagStrip = Regex("""</?en>""", RegexOption.IGNORE_CASE)
+
+    private val viAccentsSet: Set<Char> =
+      "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ".toSet()
+
+    private val vowelsSet: Set<Char> =
+      "aeiouyàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ".toSet()
+
+    private fun hasVowelAndConsonant(s: String): Boolean {
+      var hasV = false
+      var hasC = false
+      for (c in s) {
+        val lc = c.lowercaseChar()
+        if (lc in vowelsSet) {
+          hasV = true
+        } else if (lc.isLetter()) {
+          hasC = true
+        }
+        if (hasV && hasC) return true
+      }
+      return false
+    }
+
+    private fun mapPunct(s: String): String? {
+      if (s.length != 1) return null
+      return when (s[0]) {
+        ',' -> ","
+        '.' -> "."
+        '!' -> "!"
+        '?' -> "?"
+        ';', ':' -> ","
+        '\u2026', '\u2025', '\u2024' -> "."
+        else -> null
+      }
+    }
+
+    private val viLetterSet: Set<Char> = (
+      "aàảãáạăằẳẵắặâầẩẫấậbcdđeèẻẽéẹêềểễếệfghiìỉĩíịjklmnoòỏõóọôồổỗốộơờởỡớợpqrstuùủũúụưừửữứựvwxyỳỷỹýỵz" +
+        "AÀẢÃÁẠĂẰẲẴẮẶÂẦẨẪẤẬBCDĐEÈẺẼÉẸÊỀỂỄẾỆFGHIÌỈĨÍỊJKLMNOÒỎÕÓỌÔỒỔỖỐỘƠỜỞỠỚỢPQRSTUÙỦŨÚỤƯỪỬỮỨỰVWXYỲỶỸÝỴZ"
+      ).toSet()
+
+    private val irreducibleLatinFold: Map<Char, String> = mapOf(
+      'ß' to "ss", 'ẞ' to "SS",
+      'ø' to "o", 'Ø' to "O", 'ǿ' to "o", 'Ǿ' to "O",
+      'æ' to "ae", 'Æ' to "AE",
+      'œ' to "oe", 'Œ' to "OE",
+      'ł' to "l", 'Ł' to "L",
+      'þ' to "th", 'Þ' to "TH",
+      'ð' to "d", 'Ð' to "D",
+      'ħ' to "h", 'Ħ' to "H",
+      'ŧ' to "t", 'Ŧ' to "T",
+      'ı' to "i", 'ĸ' to "k",
+      'ŋ' to "ng", 'Ŋ' to "NG",
+      'ĳ' to "ij", 'Ĳ' to "IJ",
+      'ŀ' to "l", 'Ŀ' to "L",
+      'ŉ' to "n", 'ſ' to "s",
+    )
   }
 }

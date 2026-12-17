@@ -116,18 +116,31 @@ object VieNeuChunker {
     return "<|emotion_$k|>"
   }
 
+  private fun encodeAlphaMask(index: Int): String {
+    var n = index
+    val sb = StringBuilder()
+    repeat(4) {
+      sb.append(('A'.code + (n % 26)).toChar())
+      n /= 26
+    }
+    return "ZXENSPAN${sb}ZX"
+  }
+
   private fun normalizeSentenceClean(sentence: String): String {
     // Preserve explicit <en>...</en> spans while normalizing Vietnamese numbers/dates/units
     val savedEn = ArrayList<String>()
+    val masks = ArrayList<String>()
     val masked = reEnProtect.replace(sentence) { m ->
       val idx = savedEn.size
+      val token = encodeAlphaMask(idx)
       savedEn.add(m.value)
-      "ENSPANMASK${idx}X"
+      masks.add(token)
+      token
     }
-    val cleaned = VietnameseTextNormalizer.normalize(VietnameseTextNormalizer.stripMarkdown(masked))
+    val cleaned = VietnameseTextNormalizer.normalize(SeaG2pMarkdown.stripMarkdown(masked))
     var out = cleaned
     for (i in savedEn.indices) {
-      out = out.replace("ENSPANMASK${i}X", savedEn[i])
+      out = out.replace(masks[i], savedEn[i])
     }
     return out.replace(Regex("""[ \t\u00A0]+"""), " ").trim()
   }
@@ -168,26 +181,8 @@ object VieNeuChunker {
   fun puncNorm(text: String): String {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return ""
-    val withoutTrailSpace = trimmed.trimEnd()
-    if (withoutTrailSpace.isEmpty()) return ""
-
-    val words = reTokenKeepEn.findAll(withoutTrailSpace)
-      .map { it.value }
-      .filter { !reEmotionToken.matches(it) }
-      .toList()
-
-    val lastChar = withoutTrailSpace.last()
-    val hasEndPunct = lastChar == '.' || lastChar == ',' || lastChar == '!' || lastChar == '?'
-
-    return if (words.size < 5) {
-      val stripped = withoutTrailSpace.trimEnd('.', ',', '!', '?', ';', ':', '…')
-      if (stripped.isEmpty()) "." else "$stripped."
-    } else if (!hasEndPunct) {
-      val stripped = withoutTrailSpace.trimEnd(';', ':', '…')
-      "$stripped."
-    } else {
-      withoutTrailSpace
-    }
+    val collapsed = SeaG2pPuncNorm.collapsePunctRuns(trimmed)
+    return SeaG2pPuncNorm.applyPuncNorm(collapsed)
   }
 
   fun splitIntoSentences(text: String): List<String> {

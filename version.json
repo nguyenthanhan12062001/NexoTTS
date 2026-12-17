@@ -9,32 +9,32 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 8,
+  "latestVersionCode": 10,
   "channels": {
     "stable": {
-      "versionName": "1.4.0",
-      "versionCode": 7,
-      "tag": "v1.4.0",
+      "versionName": "1.4.1",
+      "versionCode": 9,
+      "tag": "v1.4.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.4.0 introduces VieNeu-TTS v3 Nano (24kHz ONNX flow-matching) with sea-g2p phonemization and offline voice cloning.",
+      "updateMessage": "NexoTTS v1.4.1 upgrades VieNeu-TTS v3 Nano with the full sea-g2p Rust-to-Kotlin port, improved punctuation/Markdown normalization, and float16 precision fixes.",
       "releaseNotes": [
-        "Added VieNeu-TTS v3 Nano (48M ONNX flow-matching, 24kHz) to Offline Models with bilingual Vietnamese/English support.",
-        "Integrated sea-g2p phonemizer and text normalizer for accurate Vietnamese text conversion.",
-        "Added offline Voice Cloning (Section 4b) with x-vector speaker embedding and style token extraction."
+        "Ported full sea-g2p engine to Kotlin: bidirectional language propagation, EnTopWords-weighted DP OOV segmentation, and 'a' phoneme disambiguation.",
+        "Integrated SeaG2pMarkdown and SeaG2pPuncNorm into VieNeuChunker while preserving emotion cues and <en> spans.",
+        "Fixed exact power-of-two float16 decoding in NpzArchive and expanded VieNeuComponentsTest unit coverage."
       ]
     },
     "beta": {
-      "versionName": "1.4.0-beta.1",
-      "versionCode": 8,
-      "tag": "beta-v1.4.0-beta.1",
+      "versionName": "1.4.1-beta.1",
+      "versionCode": 10,
+      "tag": "beta-v1.4.1-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v1.4.0-beta.1 preview channel with VieNeu v3 Nano & voice cloning.",
+      "updateMessage": "NexoTTS v1.4.1-beta.1 preview with full sea-g2p Kotlin port and VieNeu Nano fixes.",
       "releaseNotes": [
-        "VieNeu-TTS v3 Nano & offline voice cloning preview."
+        "Full sea-g2p Kotlin port (OOV DP segmentation, language propagation, Markdown & punctuation normalization) and NpzArchive float16 fix."
       ]
     }
   },

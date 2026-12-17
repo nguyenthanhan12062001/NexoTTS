@@ -101,9 +101,6 @@ object NpzArchive {
       exp = 0x3FC00
     } else if (exp != 0) {
       exp += 0x1C000
-      if (mant == 0 && exp > 0x1C400) {
-        return java.lang.Float.intBitsToFloat(((hbits and 0x8000) shl 16) or (exp shl 13) or 0x3FF)
-      }
     } else if (mant != 0) {
       exp = 0x1C400
       var m = mant

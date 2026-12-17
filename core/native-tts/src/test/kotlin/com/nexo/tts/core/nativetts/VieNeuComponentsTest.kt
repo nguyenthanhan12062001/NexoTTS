@@ -165,6 +165,71 @@ class VieNeuComponentsTest {
     }
   }
 
+  @Test
+  fun `seaG2pPuncNorm collapses runs and softens short non-final segments`() {
+    assertEquals("đi đâu?", SeaG2pPuncNorm.collapsePunctRuns("đi đâu? ,"))
+    assertEquals("vâng.", SeaG2pPuncNorm.collapsePunctRuns("vâng, ."))
+    assertEquals("3, Xin chào các bạn.", SeaG2pPuncNorm.applyPuncNorm("3. Xin chào các bạn"))
+    assertEquals("Một hai.", SeaG2pPuncNorm.applyPuncNorm("Một hai!"))
+    assertEquals("<|emotion_1|> Xin chào bạn.", SeaG2pPuncNorm.applyPuncNorm("<|emotion_1|> Xin chào bạn!"))
+  }
+
+  @Test
+  fun `seaG2pMarkdown strips markdown syntax while keeping math snake_case and comparisons`() {
+    val input = "### Tiêu đề\n- **Bảo**đi và *nhanh*\n> Xin chào\n5 * 3 = 15, a_b_c, > 5 triệu [tài liệu](https://example.com)"
+    val stripped = SeaG2pMarkdown.stripMarkdown(input)
+
+    assertTrue(stripped.contains("Tiêu đề"))
+    assertTrue(stripped.contains("Bảo đi"))
+    assertTrue(stripped.contains("nhanh"))
+    assertTrue(stripped.contains("Xin chào"))
+    assertTrue(stripped.contains("5 * 3 = 15"))
+    assertTrue(stripped.contains("a_b_c"))
+    assertTrue(stripped.contains("> 5 triệu"))
+    assertTrue(stripped.contains("tài liệu"))
+    assertFalse(stripped.contains("https://example.com"))
+    assertFalse(stripped.contains("###"))
+  }
+
+  @Test
+  fun `seaG2pPhonemizer handles language propagation, a rule, OOV DP segmentation, and emotion tags`() {
+    val dictBytes = buildSyntheticSeapV2(
+      merged = listOf(
+        "ok" to "<en>oʊkeɪ",
+        "thôi" to "tʰo1j",
+        "còng" to "kɔŋm2",
+        "man" to "<en>mæn",
+        "fine" to "<en>faɪn",
+        "tune" to "<en>tun",
+        "fin" to "<en>fɪn",
+        "etune" to "<en>itun",
+      ),
+      common = listOf(
+        "go" to ("ɡo1" to "ɡoʊ"),
+        "a" to ("a1" to "eɪ"),
+        "i" to ("i1" to "aɪ"),
+        "can" to ("kan1" to "kæn"),
+        "do" to ("do1" to "du"),
+        "it" to ("it3" to "ɪt"),
+      ),
+      thEntries = emptyList(),
+    )
+    val g2p = SeaG2pPhonemizer(SeapPhonemeDict.fromBytes(dictBytes))
+
+    // Comma does not block distance; tie on real word beside EN anchor resolves to EN
+    assertEquals("oʊkeɪ, ɡoʊ tʰo1j", g2p.phonemize("OK, go thôi"))
+    // Bare single letter keeps right VI anchor on tie
+    assertEquals("a1 kɔŋm2", g2p.phonemize("a còng"))
+    // Sentence of all common words defaults to EN; bare 'a' outside <en> becomes 'ɐ'
+    assertEquals("aɪ kæn du ɪt", g2p.phonemize("I can do it"))
+    assertEquals("aɪ ɐ mæn", g2p.phonemize("I a man"))
+    assertEquals("eɪ mæn", g2p.phonemize("<en>a</en> man"))
+    // EnTopWords tie-break prefers fine + tune over fin + etune
+    assertEquals("faɪn tun", g2p.phonemize("finetune"))
+    // Emotion tags are preserved verbatim through phonemizeChunk
+    assertEquals("<|emotion_1|> tʰo1j.", g2p.phonemizeChunk("<|emotion_1|> thôi."))
+  }
+
   private fun buildNpyV1Float32(values: FloatArray, shapeTuple: String): ByteArray {
     val rawHeader = "{'descr': '<f4', 'fortran_order': False, 'shape': $shapeTuple, }"
     val padLen = (16 - ((10 + rawHeader.length + 1) % 16)) % 16

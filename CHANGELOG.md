@@ -2,16 +2,16 @@
 
 ## Stable Releases
 
-### 1.4.0 (code 7 · pending)
-- Added VieNeu-TTS v3 Nano (48M ONNX flow-matching, 24kHz) to Offline Models with bilingual Vietnamese/English support.
-- Integrated sea-g2p phonemizer and text normalizer for accurate Vietnamese text conversion.
-- Added offline Voice Cloning (Section 4b) with x-vector speaker embedding and style token extraction.
+### 1.4.1 (code 9 · pending)
+- Ported full sea-g2p engine to Kotlin: bidirectional language propagation, EnTopWords-weighted DP OOV segmentation, and 'a' phoneme disambiguation.
+- Integrated SeaG2pMarkdown and SeaG2pPuncNorm into VieNeuChunker while preserving emotion cues and <en> spans.
+- Fixed exact power-of-two float16 decoding in NpzArchive and expanded VieNeuComponentsTest unit coverage.
 
 _No published releases yet._
 
 ## Beta Releases
 
-### 1.4.0-beta.1 (code 8 · pending)
-- VieNeu-TTS v3 Nano & offline voice cloning preview.
+### 1.4.1-beta.1 (code 10 · pending)
+- Full sea-g2p Kotlin port (OOV DP segmentation, language propagation, Markdown & punctuation normalization) and NpzArchive float16 fix.
 
 _No published releases yet._
