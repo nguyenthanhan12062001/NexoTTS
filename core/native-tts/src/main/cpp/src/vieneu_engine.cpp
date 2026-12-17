@@ -1,6 +1,9 @@
 #include "tts_engine.h"
 
+#include <climits>
+#include <memory>
 #include <sys/stat.h>
+#include <vector>
 
 #ifdef NEXO_HAS_LLAMA
 #include "ggml-backend.h"
@@ -15,15 +18,21 @@ public:
     VieNeuTtsEngine(const ModelLoadConfig& config, std::string& outError)
         : config_(config),
           sample_rate_(config.kind == NativeEngineKind::VIENEU_TURBO ? 48000 : 24000) {
+        if (config.kind != NativeEngineKind::VIENEU_TURBO &&
+            config.kind != NativeEngineKind::VIENEU_NANO) {
+            outError = "Unsupported engine kind for VieNeu engine.";
+            return;
+        }
+
         struct stat st{};
-        if (stat(config.model_file.c_str(), &st) != 0) {
+        if (config.model_file.empty() || stat(config.model_file.c_str(), &st) != 0) {
             outError = "VieNeu model file missing: " + config.model_file;
             return;
         }
 
         if (config.kind == NativeEngineKind::VIENEU_TURBO) {
 #ifdef NEXO_HAS_LLAMA
-            llama_backend_init();
+            ensureLlamaBackendInitialized();
             auto mp = llama_model_default_params();
             ggml_backend_dev_t devs[2] = {nullptr, nullptr};
             if (config.use_gpu) {
@@ -80,39 +89,74 @@ public:
             outError = "VieNeu engine is not initialized.";
             return false;
         }
-        if (request.cancelled.load(std::memory_order_relaxed)) {
+        if (request.isCancelled()) {
             outError = "Synthesis cancelled.";
             return false;
         }
         if (config_.kind == NativeEngineKind::VIENEU_TURBO) {
 #ifdef NEXO_HAS_LLAMA
+            if (!model_) {
+                outError = "VieNeu GGUF model is not loaded.";
+                return false;
+            }
+            if (request.text.size() > static_cast<size_t>(INT_MAX)) {
+                outError = "Input prompt exceeds maximum length.";
+                return false;
+            }
+
+            const auto* vocab = llama_model_get_vocab(model_);
+            if (!vocab) {
+                outError = "VieNeu GGUF model vocabulary is unavailable.";
+                return false;
+            }
+
+            const int rawEstimate = llama_tokenize(
+                vocab, request.text.data(), static_cast<int>(request.text.size()), nullptr, 0, true, true);
+            if (rawEstimate == INT_MIN || rawEstimate >= 0) {
+                outError = "Could not tokenize VieNeu-TTS prompt.";
+                return false;
+            }
+            const int tokenEstimate = -rawEstimate;
+            std::vector<llama_token> tokens(static_cast<size_t>(tokenEstimate));
+            const int tokenized = llama_tokenize(
+                vocab,
+                request.text.data(),
+                static_cast<int>(request.text.size()),
+                tokens.data(),
+                tokenEstimate,
+                true,
+                true);
+            if (tokenized <= 0) {
+                outError = "Could not tokenize VieNeu-TTS prompt.";
+                return false;
+            }
+            tokens.resize(static_cast<size_t>(tokenized));
+
             auto cp = llama_context_default_params();
             cp.n_ctx = 1024;
             cp.n_threads = config_.num_threads > 0 ? config_.num_threads : 4;
             cp.n_threads_batch = cp.n_threads;
             cp.offload_kqv = config_.use_gpu;
             cp.op_offload = config_.use_gpu;
-            llama_context* ctx = llama_init_from_model(model_, cp);
+
+            if (tokenized > static_cast<int>(cp.n_ctx)) {
+                outError = "VieNeu-TTS prompt exceeds context window (1024 tokens).";
+                return false;
+            }
+
+            std::unique_ptr<llama_context, decltype(&llama_free)> ctx(
+                llama_init_from_model(model_, cp), &llama_free);
             if (!ctx) {
                 outError = "Could not allocate VieNeu-TTS v3 Turbo context.";
                 return false;
             }
-            const auto* vocab = llama_model_get_vocab(model_);
-            const int tokenEstimate = -llama_tokenize(
-                vocab, request.text.data(), static_cast<int>(request.text.size()), nullptr, 0, true, true);
-            if (tokenEstimate <= 0) {
-                llama_free(ctx);
-                outError = "Could not tokenize VieNeu-TTS prompt.";
-                return false;
-            }
-            std::vector<llama_token> tokens(tokenEstimate);
-            llama_tokenize(vocab, request.text.data(), static_cast<int>(request.text.size()),
-                           tokens.data(), tokenEstimate, true, true);
-            auto batch = llama_batch_get_one(tokens.data(), static_cast<int>(tokens.size()));
-            const int decodeRc = llama_decode(ctx, batch);
-            llama_free(ctx);
-            if (decodeRc != 0 || request.cancelled.load()) {
-                outError = "VieNeu GGUF decoding stopped or failed.";
+
+            auto batch = llama_batch_get_one(tokens.data(), tokenized);
+            const int decodeRc = llama_decode(ctx.get(), batch);
+            if (decodeRc != 0 || request.isCancelled()) {
+                outError = request.isCancelled()
+                    ? "Synthesis cancelled."
+                    : "VieNeu GGUF decoding stopped or failed.";
                 return false;
             }
             if (config_.codec_file.empty()) {

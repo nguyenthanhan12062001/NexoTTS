@@ -1,5 +1,6 @@
 #include "tts_engine.h"
 
+#include <algorithm>
 #include <cstring>
 
 #ifdef NEXO_HAS_SHERPA
@@ -14,6 +15,11 @@ public:
     SherpaTtsEngine(const ModelLoadConfig& config, std::string& outError)
         : config_(config) {
 #ifdef NEXO_HAS_SHERPA
+        if (config.kind != NativeEngineKind::PIPER && config.kind != NativeEngineKind::KOKORO) {
+            outError = "Unsupported engine kind for sherpa-onnx.";
+            return;
+        }
+
         SherpaOnnxOfflineTtsConfig ttsCfg;
         std::memset(&ttsCfg, 0, sizeof(ttsCfg));
 
@@ -44,7 +50,8 @@ public:
             outError = "Failed to initialize sherpa-onnx TTS session for model: " + config.model_file;
             return;
         }
-        sample_rate_ = SherpaOnnxOfflineTtsSampleRate(tts_);
+        const int32_t reportedRate = SherpaOnnxOfflineTtsSampleRate(tts_);
+        sample_rate_ = reportedRate > 0 ? reportedRate : 22050;
         backend_name_ = config.use_gpu ? "sherpa-onnx (NNAPI)" : "sherpa-onnx (CPU XNNPACK)";
 #else
         (void)config;
@@ -78,6 +85,14 @@ public:
             outError = "Engine is not initialized.";
             return false;
         }
+        if (request.isCancelled()) {
+            outError = "Synthesis cancelled.";
+            return false;
+        }
+        if (request.text.empty()) {
+            return true;
+        }
+
         struct CallbackCtx {
             SynthesisRequest* req;
             const AudioChunkCallback* cb;
@@ -87,7 +102,7 @@ public:
 
         auto trampoline = [](const float* samples, int32_t n, void* arg) -> int32_t {
             auto* c = static_cast<CallbackCtx*>(arg);
-            if (c->req->cancelled.load(std::memory_order_relaxed)) {
+            if (c->req->isCancelled()) {
                 c->aborted = true;
                 return 0;
             }
@@ -100,18 +115,19 @@ public:
             return 1;
         };
 
+        const float clampedSpeed = std::clamp(request.speed, 0.25f, 4.0f);
         const SherpaOnnxGeneratedAudio* audio = SherpaOnnxOfflineTtsGenerateWithCallbackWithArg(
             tts_,
             request.text.c_str(),
             request.speaker_id,
-            request.speed,
+            clampedSpeed,
             trampoline,
             &ctx);
 
         if (audio) {
             SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
         }
-        if (ctx.aborted || request.cancelled.load()) {
+        if (ctx.aborted || request.isCancelled()) {
             outError = "Synthesis cancelled.";
             return false;
         }

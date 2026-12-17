@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "systemName": "NexoTTS Workflow Lifecycle",
-  "wfVersion": "1.0.2",
+  "wfVersion": "1.0.3",
   "wfTagPrefix": "wf-v",
   "currentTag": "wf-v1.0.0",
   "compatibleFromAppVersionCode": 1,
@@ -60,6 +60,13 @@
       "changeType": "patch",
       "compatible": true,
       "summary": "Switch CI JDK default to 21 to satisfy Robolectric SDK 36 sandbox requirements."
+    },
+    {
+      "wfVersion": "1.0.3",
+      "tag": "wf-v1.0.0",
+      "changeType": "patch",
+      "compatible": true,
+      "summary": "Scope release native ABI to arm64-v8a and upgrade GitHub Actions (checkout, setup-java, setup-gradle, setup-python, upload/download-artifact) for Node 24."
     }
   ]
 }

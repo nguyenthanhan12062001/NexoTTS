@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <dlfcn.h>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -15,6 +16,10 @@
 
 namespace nexo::tts {
 namespace {
+
+#ifdef NEXO_HAS_LLAMA
+std::once_flag g_llama_init_once;
+#endif
 
 int readIntFile(const std::string& path) {
     std::ifstream in(path);
@@ -57,7 +62,7 @@ void detectCpuTopology(HardwareInfo& info) {
 
 void detectVulkanGpu(HardwareInfo& info) {
 #ifdef NEXO_HAS_LLAMA
-    llama_backend_init();
+    ensureLlamaBackendInitialized();
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         auto dev = ggml_backend_dev_get(i);
         const auto type = ggml_backend_dev_type(dev);
@@ -70,7 +75,7 @@ void detectVulkanGpu(HardwareInfo& info) {
     }
 #endif
 
-    // Also query system libvulkan.so directly for driver/API version metadata
+    // Query system libvulkan.so for driver/API version metadata
     void* vkLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (!vkLib) return;
 
@@ -83,18 +88,28 @@ void detectVulkanGpu(HardwareInfo& info) {
             const uint32_t minor = (ver >> 12) & 0x3FFU;
             const uint32_t patch = ver & 0xFFFU;
             info.vulkan_version = std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
+#ifndef NEXO_HAS_LLAMA
             if (!info.gpu_supported) {
                 info.gpu_supported = (major > 1) || (major == 1 && minor >= 1);
                 if (info.gpu_supported && info.gpu_name.empty()) {
                     info.gpu_name = "System Vulkan " + info.vulkan_version;
                 }
             }
+#endif
         }
     }
     dlclose(vkLib);
 }
 
 }  // namespace
+
+void ensureLlamaBackendInitialized() {
+#ifdef NEXO_HAS_LLAMA
+    std::call_once(g_llama_init_once, []() {
+        llama_backend_init();
+    });
+#endif
+}
 
 HardwareInfo probeHardwareCapabilities() {
     HardwareInfo info;

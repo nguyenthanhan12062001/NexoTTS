@@ -23,11 +23,19 @@ include(FetchContent)
 
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_CMAKE_PACKAGE OFF CACHE BOOL "" FORCE)
+    set(EIGEN_BUILD_BTL OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
-    set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
     set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
     set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
@@ -82,6 +90,23 @@ if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
             file(WRITE "${vulkan_source}" "${vulkan_patched}")
         endif()
     endif()
+
+    # Pre-populate Eigen 3.4.0 before sherpa-onnx/kaldi-decoder and strip unused bench/spbench targets
+    # (Eigen 3.4.0 unconditionally adds bench/spbench which requires SuperLU's slu_Cnames.h).
+    FetchContent_Declare(eigen
+        URL
+            https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+            https://hf-mirror.com/csukuangfj/sherpa-onnx-cmake-deps/resolve/main/eigen-3.4.0.tar.gz
+        URL_HASH SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72)
+    FetchContent_GetProperties(eigen)
+    if(NOT eigen_POPULATED)
+        FetchContent_Populate(eigen)
+    endif()
+    foreach(_nexo_eigen_unused IN ITEMS "bench/spbench" "bench/btl" "demos" "blas" "lapack")
+        if(EXISTS "${eigen_SOURCE_DIR}/${_nexo_eigen_unused}/CMakeLists.txt")
+            file(WRITE "${eigen_SOURCE_DIR}/${_nexo_eigen_unused}/CMakeLists.txt" "# Disabled by NexoTTS\n")
+        endif()
+    endforeach()
 
     # Prebuilt static ONNX Runtime for Android (required by sherpa-onnx CMake when targeting Android)
     if(ANDROID_ABI STREQUAL "arm64-v8a")
@@ -161,5 +186,5 @@ endif()
 
 if(NEXO_BUILD_FULL_ENGINES AND ANDROID)
     target_compile_definitions(nexo_tts PRIVATE NEXO_HAS_LLAMA=1 NEXO_HAS_SHERPA=1)
-    target_link_libraries(nexo_tts PRIVATE llama llama-common sherpa-onnx-c-api)
+    target_link_libraries(nexo_tts PRIVATE llama sherpa-onnx-c-api)
 endif()

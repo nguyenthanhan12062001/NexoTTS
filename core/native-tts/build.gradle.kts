@@ -7,7 +7,14 @@ val sdkRootPath: String? = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("A
 val hasNdkToolchain: Boolean =
   !System.getenv("ANDROID_NDK_HOME").isNullOrBlank() ||
     (sdkRootPath != null && file("$sdkRootPath/ndk").listFiles()?.any { it.isDirectory } == true) ||
-    project.hasProperty("forceNativeBuild")
+    providers.gradleProperty("forceNativeBuild").isPresent
+
+val configuredAbis: List<String> = providers.gradleProperty("nexoNativeAbis").orNull
+  ?.split(',')
+  ?.map { it.trim() }
+  ?.filter { it.isNotEmpty() }
+  ?.takeIf { it.isNotEmpty() }
+  ?: listOf("arm64-v8a", "x86_64")
 
 android {
   namespace = "com.nexo.tts.core.nativetts"
@@ -19,10 +26,14 @@ android {
 
     if (hasNdkToolchain) {
       ndk {
-        abiFilters += listOf("arm64-v8a", "x86_64")
+        abiFilters.clear()
+        abiFilters += configuredAbis
       }
       externalNativeBuild {
         cmake {
+          abiFilters.clear()
+          abiFilters(*configuredAbis.toTypedArray())
+          targets("nexo_tts")
           cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti", "-O3")
           arguments += listOf(
             "-DANDROID_STL=c++_shared",

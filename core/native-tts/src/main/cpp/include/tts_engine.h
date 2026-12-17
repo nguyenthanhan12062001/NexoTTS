@@ -45,6 +45,13 @@ struct SynthesisRequest {
     int speaker_id = 0;
     std::string reference_audio_path;
     std::atomic<bool> cancelled{false};
+    const std::atomic<bool>* external_cancelled = nullptr;
+
+    bool isCancelled() const noexcept {
+        return cancelled.load(std::memory_order_relaxed) ||
+            (external_cancelled != nullptr &&
+             external_cancelled->load(std::memory_order_acquire));
+    }
 };
 
 using AudioChunkCallback = std::function<bool(const float* samples, int32_t count, int32_t sample_rate)>;
@@ -57,6 +64,7 @@ public:
     virtual bool synthesize(SynthesisRequest& request, const AudioChunkCallback& onChunk, std::string& outError) = 0;
 };
 
+void ensureLlamaBackendInitialized();
 HardwareInfo probeHardwareCapabilities();
 
 std::unique_ptr<ITtsEngine> createSherpaEngine(const ModelLoadConfig& config, std::string& outError);
