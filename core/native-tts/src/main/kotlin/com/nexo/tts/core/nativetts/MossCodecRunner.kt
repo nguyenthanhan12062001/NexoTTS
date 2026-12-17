@@ -146,7 +146,7 @@ class MossCodecRunner(
     return StreamDecoder(stepSess, meta, newStreamingState(meta))
   }
 
-  inner class StreamDecoder internal constructor(
+  inner class StreamDecoder private constructor(
     private val sess: OrtSession,
     private val meta: StreamingDecodeMeta,
     private val state: StreamingDecodeState,
