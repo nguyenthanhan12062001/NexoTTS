@@ -13,6 +13,8 @@ import com.nexo.tts.core.data.OnlineTtsRepository
 import com.nexo.tts.core.data.SettingsRepository
 import com.nexo.tts.core.data.UserSettings
 import com.nexo.tts.core.model.AudioLibraryItem
+import com.nexo.tts.core.model.CloneTuningPreset
+import com.nexo.tts.core.model.ClonedVoiceTuning
 import com.nexo.tts.core.model.DocumentSession
 import com.nexo.tts.core.model.DocumentSourceType
 import com.nexo.tts.core.model.EngineType
@@ -188,16 +190,38 @@ class StudioViewModel(
     viewModelScope.launch { settingsRepository.setOnlineMode(online) }
   }
 
+  private fun applyTuningToParams(
+    base: TtsSynthesisParams,
+    voice: VoiceProfile,
+    tuning: ClonedVoiceTuning,
+  ): TtsSynthesisParams = base.copy(
+    speakerId = voice.speakerId,
+    voicePresetKey = voice.presetKey,
+    speed = tuning.speed,
+    steps = tuning.steps,
+    cfg = tuning.cfg,
+    sway = tuning.sway,
+    noiseScale = tuning.noiseScale,
+    vieNeuDialect = tuning.dialect,
+  )
+
   fun onSelectVoice(voice: VoiceProfile) {
     viewModelScope.launch {
+      if (voice.isCloned && latestSettings.isOnlineMode) {
+        settingsRepository.setOnlineMode(false)
+      }
       settingsRepository.setSelectedVoice(voice.id)
-      settingsRepository.setSynthesisParams(
+      val tuning = voice.cloneTuning
+      val updatedParams = if (tuning != null) {
+        applyTuningToParams(latestSettings.synthesisParams, voice, tuning)
+      } else {
         latestSettings.synthesisParams.copy(
           speakerId = voice.speakerId,
           voicePresetKey = voice.presetKey,
           vieNeuDialect = voice.dialect,
-        ),
-      )
+        )
+      }
+      settingsRepository.setSynthesisParams(updatedParams)
     }
   }
 
@@ -207,6 +231,42 @@ class StudioViewModel(
 
   fun onUpdateParams(params: TtsSynthesisParams) {
     viewModelScope.launch { settingsRepository.setSynthesisParams(params) }
+  }
+
+  fun updateClonedVoiceTuning(voice: VoiceProfile, tuning: ClonedVoiceTuning) {
+    viewModelScope.launch {
+      modelRepository.updateClonedVoiceTuning(voice.id, tuning)
+      clonedVoicesFlow.value = modelRepository.listClonedVoices()
+      if (latestSettings.selectedVoiceId == voice.id) {
+        settingsRepository.setSynthesisParams(
+          applyTuningToParams(latestSettings.synthesisParams, voice, tuning),
+        )
+      }
+    }
+  }
+
+  fun previewClonedVoice(
+    voice: VoiceProfile,
+    sampleText: String,
+    tuning: ClonedVoiceTuning,
+  ) {
+    val cleanSample = sampleText.trim()
+    if (cleanSample.isEmpty()) return
+    viewModelScope.launch {
+      modelRepository.updateClonedVoiceTuning(voice.id, tuning)
+      clonedVoicesFlow.value = modelRepository.listClonedVoices()
+      val effectiveParams = applyTuningToParams(latestSettings.synthesisParams, voice, tuning)
+      if (latestSettings.isOnlineMode) {
+        settingsRepository.setOnlineMode(false)
+      }
+      settingsRepository.setSelectedVoice(voice.id)
+      settingsRepository.setSynthesisParams(effectiveParams)
+      generateSpeech(
+        sampleTextOverride = cleanSample,
+        voiceOverride = voice.copy(dialect = tuning.dialect, cloneTuning = tuning),
+        paramsOverride = effectiveParams,
+      )
+    }
   }
 
   fun refreshCloningSamples() {
@@ -251,6 +311,16 @@ class StudioViewModel(
     viewModelScope.launch {
       isEnrollingVoiceFlow.value = true
       try {
+        val targetEngine = if (resolvedTargetId == turboId) {
+          EngineType.VIENEU_TURBO_ONNX
+        } else {
+          EngineType.VIENEU_NANO
+        }
+        val initialTuning = ClonedVoiceTuning.forPreset(
+          preset = CloneTuningPreset.ORIGINAL_PROSODY,
+          engine = targetEngine,
+          dialect = dialect,
+        )
         val (newVoiceId, newPresetKey, savedName) = if (resolvedTargetId == turboId) {
           val record = inferenceExecutor.enrollVieNeuTurboVoice(
             modelDir = paths.modelDir,
@@ -261,6 +331,7 @@ class StudioViewModel(
             cloningDir = modelRepository.voiceCloningRefDir(),
             refText = refText.trim(),
             dialect = dialect,
+            tuning = initialTuning,
           )
           Triple("clone_turbo_${record.id}", "clone_turbo:${record.id}", record.name)
         } else {
@@ -271,6 +342,8 @@ class StudioViewModel(
             gender = gender,
             denoise = denoise,
             cloningDir = modelRepository.voiceCloningRefDir(),
+            dialect = dialect,
+            tuning = initialTuning,
           )
           Triple("clone_${record.id}", "clone:${record.id}", record.name)
         }
@@ -282,7 +355,12 @@ class StudioViewModel(
           latestSettings.synthesisParams.copy(
             speakerId = 0,
             voicePresetKey = newPresetKey,
-            vieNeuDialect = if (resolvedTargetId == turboId) dialect else VieNeuDialect.AUTO,
+            speed = initialTuning.speed,
+            steps = initialTuning.steps,
+            cfg = initialTuning.cfg,
+            sway = initialTuning.sway,
+            noiseScale = initialTuning.noiseScale,
+            vieNeuDialect = initialTuning.dialect,
           ),
         )
         snackbarFlow.value = String.format(successTemplate, savedName)
@@ -510,8 +588,14 @@ class StudioViewModel(
     }
   }
 
-  fun generateSpeech(sampleTextOverride: String? = null) {
+  fun generateSpeech(
+    sampleTextOverride: String? = null,
+    voiceOverride: VoiceProfile? = null,
+    paramsOverride: TtsSynthesisParams? = null,
+  ) {
     val state = uiState.value
+    val activeVoice = voiceOverride ?: state.selectedVoice
+    val activeParams = paramsOverride ?: state.params
     val inputText = (sampleTextOverride ?: state.text).trim()
     if (inputText.isEmpty()) return
 
@@ -525,8 +609,8 @@ class StudioViewModel(
       val rules = latestSettings.pronunciationRules
 
       try {
-        if (state.selectedVoice.isOnline) {
-          val provider = if (state.selectedVoice.id.contains("gcloud")) {
+        if (activeVoice.isOnline) {
+          val provider = if (activeVoice.id.contains("gcloud")) {
             OnlineProviderType.GOOGLE_CLOUD
           } else {
             OnlineProviderType.OPENAI
@@ -543,8 +627,8 @@ class StudioViewModel(
           val effectiveOnlineText = PronunciationRuleApplier.apply(inputText, rules)
           onlineTtsRepository.synthesizeToAudioFile(
             text = effectiveOnlineText,
-            voice = state.selectedVoice,
-            speed = state.params.speed,
+            voice = activeVoice,
+            speed = activeParams.speed,
             config = cfg,
             outputFile = outFile,
           ).getOrThrow()
@@ -560,37 +644,37 @@ class StudioViewModel(
             backendUsed = provider.displayName,
           )
           if (sampleTextOverride == null && latestSettings.completionSoundEnabled) {
-            onSpeechGenerationCompleted(state.selectedVoice.name, 0L)
+            onSpeechGenerationCompleted(activeVoice.name, 0L)
             if (latestSettings.autoPlayAfterGenerate) {
               delay(120L)
             }
           }
           if (latestSettings.autoPlayAfterGenerate || sampleTextOverride != null) {
-            audioPlayer.playFile(outFile.absolutePath, state.selectedVoice.name, provider.displayName)
+            audioPlayer.playFile(outFile.absolutePath, activeVoice.name, provider.displayName)
           }
         } else {
-          val modelSpec = ModelCatalog.findModel(state.selectedVoice.modelId)?.takeIf { it.isAvailable }
+          val modelSpec = ModelCatalog.findModel(activeVoice.modelId)?.takeIf { it.isAvailable }
           if (modelSpec == null) {
             synthesisFlow.value = SynthesisState.Failed(
-              message = "Offline model '${state.selectedVoice.modelId}' is not installed.",
+              message = "Offline model '${activeVoice.modelId}' is not installed.",
               recoverableAction = "open_models",
             )
             return@launch
           }
 
-          modelRepository.ensureEngineDependencies(state.selectedVoice.modelId)
-          val paths = modelRepository.resolvePaths(state.selectedVoice.modelId)
+          modelRepository.ensureEngineDependencies(activeVoice.modelId)
+          val paths = modelRepository.resolvePaths(activeVoice.modelId)
           if (paths == null) {
             synthesisFlow.value = SynthesisState.Failed(
-              message = "Offline model '${state.selectedVoice.modelId}' is not installed.",
+              message = "Offline model '${activeVoice.modelId}' is not installed.",
               recoverableAction = "open_models",
             )
             return@launch
           }
 
-          val clampedParams = state.params.copy(
-            speakerId = state.params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
-            voicePresetKey = state.selectedVoice.presetKey ?: state.params.voicePresetKey,
+          val clampedParams = activeParams.copy(
+            speakerId = activeParams.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+            voicePresetKey = activeVoice.presetKey ?: activeParams.voicePresetKey,
           )
           val output = inferenceExecutor.synthesizeToWav(
             text = inputText,
@@ -616,13 +700,13 @@ class StudioViewModel(
             backendUsed = output.backendUsed,
           )
           if (sampleTextOverride == null && latestSettings.completionSoundEnabled) {
-            onSpeechGenerationCompleted(state.selectedVoice.name, output.durationMs)
+            onSpeechGenerationCompleted(activeVoice.name, output.durationMs)
             if (latestSettings.autoPlayAfterGenerate) {
               delay(120L)
             }
           }
           if (latestSettings.autoPlayAfterGenerate || sampleTextOverride != null) {
-            audioPlayer.playFile(output.wavFile.absolutePath, state.selectedVoice.name, output.backendUsed)
+            audioPlayer.playFile(output.wavFile.absolutePath, activeVoice.name, output.backendUsed)
           }
         }
       } catch (_: InterruptedException) {

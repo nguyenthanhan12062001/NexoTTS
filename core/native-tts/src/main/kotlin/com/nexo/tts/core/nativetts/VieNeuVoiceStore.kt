@@ -1,5 +1,6 @@
 package com.nexo.tts.core.nativetts
 
+import com.nexo.tts.core.model.ClonedVoiceTuning
 import com.nexo.tts.core.model.VieNeuDialect
 import java.io.File
 import java.util.UUID
@@ -16,6 +17,7 @@ data class VieNeuVoiceData(
   val description: String,
   val speakerEmb: FloatArray, // [192]
   val styleTokens: FloatArray, // [50 * 256]
+  val dialect: VieNeuDialect = VieNeuDialect.AUTO,
 )
 
 data class VieNeuTurboVoiceData(
@@ -40,6 +42,8 @@ data class ClonedVoiceRecord(
   val createdAtEpochMs: Long = 0L,
   val speakerEmb: List<Float>,
   val styleTokens: List<Float>,
+  val dialect: String = "AUTO",
+  val tuning: ClonedVoiceTuning? = null,
 )
 
 @Serializable
@@ -53,6 +57,7 @@ data class ClonedTurboVoiceRecord(
   val codes: List<List<Int>> = emptyList(),
   @SerialName("ref_text") val refText: String = "",
   val dialect: String = "AUTO",
+  val tuning: ClonedVoiceTuning? = null,
 )
 
 @Serializable
@@ -147,6 +152,7 @@ object VieNeuVoiceStore {
         description = p.description,
         speakerEmb = p.speakerEmb.toFloatArray(),
         styleTokens = flatStyle,
+        dialect = parseDialect(p.region),
       )
     }
     return parsed.defaultVoice to out
@@ -177,6 +183,7 @@ object VieNeuVoiceStore {
           aliases = p.aliases,
           speakerEmb = p.speakerEmb.toFloatArray(),
           codes = cleanCodes,
+          dialect = parseDialect(p.region),
         )
         for (alias in p.aliases) {
           if (alias.isNotBlank() && alias != name) {
@@ -230,11 +237,14 @@ object VieNeuVoiceStore {
     speakerEmb: FloatArray,
     styleTokens: FloatArray,
     description: String = "Voice Cloning · Offline",
+    dialect: VieNeuDialect = VieNeuDialect.AUTO,
+    tuning: ClonedVoiceTuning? = null,
   ): ClonedVoiceRecord {
     require(speakerEmb.size == SPEAKER_EMB_DIM) { "Expected 192 speaker embedding floats" }
     require(styleTokens.size == STYLE_LEN * STYLE_DIM) { "Expected 50x256 style tokens" }
     cloningDir.mkdirs()
     val id = UUID.randomUUID().toString().replace("-", "").take(10)
+    val effectiveDialect = tuning?.dialect ?: dialect
     val record = ClonedVoiceRecord(
       id = id,
       name = name.trim(),
@@ -243,6 +253,8 @@ object VieNeuVoiceStore {
       createdAtEpochMs = System.currentTimeMillis(),
       speakerEmb = speakerEmb.map { ((it * 1_000_000.0).roundToLong() / 1_000_000.0).toFloat() },
       styleTokens = styleTokens.map { ((it * 100_000.0).roundToLong() / 100_000.0).toFloat() },
+      dialect = effectiveDialect.name,
+      tuning = tuning?.copy(dialect = effectiveDialect),
     )
     val file = File(cloningDir, "$id$CLONE_FILE_SUFFIX")
     file.writeText(json.encodeToString(record), Charsets.UTF_8)
@@ -258,10 +270,12 @@ object VieNeuVoiceStore {
     description: String = "Turbo 48kHz · Voice Cloning",
     refText: String = "",
     dialect: VieNeuDialect = VieNeuDialect.AUTO,
+    tuning: ClonedVoiceTuning? = null,
   ): ClonedTurboVoiceRecord {
     require(speakerEmb.size == SPEAKER_EMB_DIM) { "Expected 192 speaker embedding floats" }
     cloningDir.mkdirs()
     val id = UUID.randomUUID().toString().replace("-", "").take(10)
+    val effectiveDialect = tuning?.dialect ?: dialect
     val record = ClonedTurboVoiceRecord(
       id = id,
       name = name.trim(),
@@ -271,7 +285,8 @@ object VieNeuVoiceStore {
       speakerEmb = speakerEmb.map { ((it * 1_000_000.0).roundToLong() / 1_000_000.0).toFloat() },
       codes = codes.map { it.toList() },
       refText = refText.trim(),
-      dialect = dialect.name,
+      dialect = effectiveDialect.name,
+      tuning = tuning?.copy(dialect = effectiveDialect),
     )
     val file = File(cloningDir, "$id$TURBO_CLONE_FILE_SUFFIX")
     file.writeText(json.encodeToString(record), Charsets.UTF_8)
@@ -280,10 +295,10 @@ object VieNeuVoiceStore {
 
   fun parseDialect(raw: String?): VieNeuDialect {
     val clean = raw?.trim()?.uppercase().orEmpty()
-    return VieNeuDialect.entries.firstOrNull { it.name == clean } ?: when (clean) {
-      "BẮC", "BAC" -> VieNeuDialect.NORTH
-      "TRUNG" -> VieNeuDialect.CENTRAL
-      "NAM" -> VieNeuDialect.SOUTH
+    return VieNeuDialect.entries.firstOrNull { it.name == clean } ?: when {
+      clean == "BẮC" || clean == "BAC" || clean == "NORTHERN" || clean.contains("MIỀN BẮC") || clean.contains("MIEN BAC") -> VieNeuDialect.NORTH
+      clean == "TRUNG" || clean == "CENTRAL" || clean.contains("MIỀN TRUNG") || clean.contains("MIEN TRUNG") -> VieNeuDialect.CENTRAL
+      clean == "NAM" || clean == "SOUTHERN" || clean.contains("MIỀN NAM") || clean.contains("MIEN NAM") -> VieNeuDialect.SOUTH
       else -> VieNeuDialect.AUTO
     }
   }
@@ -341,6 +356,7 @@ object VieNeuVoiceStore {
       description = rec.description,
       speakerEmb = rec.speakerEmb.toFloatArray(),
       styleTokens = rec.styleTokens.toFloatArray(),
+      dialect = parseDialect(rec.dialect),
     )
   }
 
@@ -367,6 +383,44 @@ object VieNeuVoiceStore {
       refText = rec.refText,
       dialect = parsedDialect,
     )
+  }
+
+  fun updateClonedVoiceTuning(
+    cloningDir: File,
+    id: String,
+    tuning: ClonedVoiceTuning,
+  ): Boolean {
+    val cleanId = id
+      .removePrefix("clone_turbo:")
+      .removePrefix("clone_turbo_")
+      .removePrefix("clone:")
+      .removePrefix("clone_")
+
+    val nanoFile = File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX")
+    if (nanoFile.isFile) {
+      val rec = runCatching { json.decodeFromString<ClonedVoiceRecord>(nanoFile.readText(Charsets.UTF_8)) }.getOrNull()
+        ?: return false
+      val updated = rec.copy(
+        dialect = tuning.dialect.name,
+        tuning = tuning,
+      )
+      nanoFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
+      return true
+    }
+
+    val turboFile = File(cloningDir, "$cleanId$TURBO_CLONE_FILE_SUFFIX")
+    if (turboFile.isFile) {
+      val rec = runCatching { json.decodeFromString<ClonedTurboVoiceRecord>(turboFile.readText(Charsets.UTF_8)) }.getOrNull()
+        ?: return false
+      val updated = rec.copy(
+        dialect = tuning.dialect.name,
+        tuning = tuning,
+      )
+      turboFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
+      return true
+    }
+
+    return false
   }
 
   fun deleteClonedVoice(cloningDir: File, id: String): Boolean {

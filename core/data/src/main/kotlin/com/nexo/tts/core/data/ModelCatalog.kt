@@ -3,6 +3,7 @@ package com.nexo.tts.core.data
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.ModelArtifactFile
 import com.nexo.tts.core.model.TtsModelSpec
+import com.nexo.tts.core.model.VieNeuDialect
 import com.nexo.tts.core.model.VoiceProfile
 import com.nexo.tts.core.nativetts.VieNeuVoiceStore
 import java.text.Normalizer
@@ -452,6 +453,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 9,
           presetKey = "Minh Quân",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_adam",
@@ -464,6 +466,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 0,
           presetKey = "Adam",
+          dialect = VieNeuDialect.SOUTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_aihan",
@@ -476,6 +479,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 1,
           presetKey = "Ái Hân",
+          dialect = VieNeuDialect.SOUTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_myduyen",
@@ -488,6 +492,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 2,
           presetKey = "Mỹ Duyên",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_ductri",
@@ -500,6 +505,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 3,
           presetKey = "Đức Trí",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_huuquan",
@@ -512,6 +518,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 4,
           presetKey = "Hữu Quân",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_xuantien",
@@ -524,6 +531,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 5,
           presetKey = "Xuân Tiên",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_maianh",
@@ -536,6 +544,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 6,
           presetKey = "Mai Anh",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_trucly",
@@ -548,6 +557,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 7,
           presetKey = "Trúc Ly",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_anhkhoi",
@@ -560,6 +570,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 8,
           presetKey = "Anh Khôi",
+          dialect = VieNeuDialect.NORTH,
         ),
         VoiceProfile(
           id = "vieneu_nano_manhdung",
@@ -572,6 +583,7 @@ object ModelCatalog {
           engine = EngineType.VIENEU_NANO,
           speakerId = 10,
           presetKey = "Mạnh Dũng",
+          dialect = VieNeuDialect.NORTH,
         ),
       ),
     ),
@@ -904,6 +916,7 @@ object ModelCatalog {
         engine = EngineType.VIENEU_TURBO_ONNX,
         speakerId = idx,
         presetKey = entry.name,
+        dialect = entry.dialect,
       )
     }
   }

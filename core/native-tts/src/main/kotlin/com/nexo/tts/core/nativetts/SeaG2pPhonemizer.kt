@@ -563,7 +563,12 @@ class SeaG2pPhonemizer(
 
     /**
      * Adapts Northern `sea_g2p.bin` IPA syllables to Southern or Central pronunciation using only
-     * IPA symbols verified present in `tokenizer_v3_turbo.json` (`j`, `ɹ`, `ɾ`, `ʃ`, `4`).
+     * IPA symbols verified present in both Nano (`config.json`) and Turbo (`tokenizer_v3_turbo.json`)
+     * vocabularies (`j`, `ɹ`, `ɾ`, `ʃ`, `4`).
+     *
+     * eSpeak-NG / `sea-g2p` Vietnamese tone numbering:
+     * `1` = ngang, `2` = huyền, `ɜ` (`3`) = sắc, `4` = hỏi, `5` = ngã, `6` = nặng.
+     * Southern and Central dialects merge `ngã` (`5`) into `hỏi` (`4`), while keeping `nặng` (`6`) intact.
      */
     internal fun applyVietnameseDialect(wordLower: String, ipa: String, dialect: VieNeuDialect): String {
       if (dialect == VieNeuDialect.AUTO || dialect == VieNeuDialect.NORTH || ipa.isEmpty()) {
@@ -581,11 +586,18 @@ class SeaG2pPhonemizer(
         adapted = "ʃ" + adapted.substring(1)
       }
 
-      if (wordLower.none { it in '0'..'9' } && adapted.indexOf('6') >= 0) {
-        adapted = adapted.replace('6', '4')
+      if (hasVietnameseNgaTone(wordLower) && adapted.indexOf('5') >= 0) {
+        adapted = adapted.replace('5', '4')
       }
       return adapted
     }
+
+    private fun hasVietnameseNgaTone(wordLower: String): Boolean =
+      wordLower.any { it in viNgaVowelSet }
+
+    private val viNgaVowelSet: Set<Char> = setOf(
+      'ã', 'ẵ', 'ẫ', 'ẽ', 'ễ', 'ĩ', 'õ', 'ỗ', 'ỡ', 'ũ', 'ữ', 'ỹ',
+    )
 
     private val irreducibleLatinFold: Map<Char, String> = mapOf(
       'ß' to "ss", 'ẞ' to "SS",

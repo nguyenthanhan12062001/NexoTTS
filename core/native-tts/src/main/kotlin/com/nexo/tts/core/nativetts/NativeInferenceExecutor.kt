@@ -3,6 +3,7 @@ package com.nexo.tts.core.nativetts
 import android.content.Context
 import android.net.Uri
 import com.nexo.tts.core.model.AccelerationBackend
+import com.nexo.tts.core.model.ClonedVoiceTuning
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.HardwareCapabilities
 import com.nexo.tts.core.model.LocalAccelerationPolicy
@@ -165,13 +166,14 @@ class NativeInferenceExecutor(private val context: Context) {
             ?: error("Tệp giọng nhân bản không hợp lệ.")
         }
         val decoded = AudioSampleDecoder.decodeAndPreclean(refFile)
-        val (spk, style) = nano.prepareReference(decoded, denoise = true)
+        val (spk, style) = nano.prepareReference(decoded, denoise = false)
         return VieNeuVoiceData(
           name = refFile.nameWithoutExtension,
           gender = "Đa dạng",
           description = "Voice Cloning",
           speakerEmb = spk,
           styleTokens = style,
+          dialect = params.vieNeuDialect,
         )
       }
     }
@@ -200,13 +202,14 @@ class NativeInferenceExecutor(private val context: Context) {
             ?: error("Tệp giọng nhân bản Turbo không hợp lệ.")
         }
         val decoded = AudioSampleDecoder.decodeAndPreclean(refFile, maxSeconds = 12f)
-        val (spk, codes) = turbo.prepareReference(decoded, denoise = true)
+        val (spk, codes) = turbo.prepareReference(decoded, denoise = false)
         return VieNeuTurboVoiceData(
           name = refFile.nameWithoutExtension,
           gender = "Đa dạng",
           description = "Turbo 48kHz · Voice Cloning",
           speakerEmb = spk,
           codes = codes,
+          dialect = params.vieNeuDialect,
         )
       }
     }
@@ -221,6 +224,8 @@ class NativeInferenceExecutor(private val context: Context) {
     gender: String,
     denoise: Boolean,
     cloningDir: File,
+    dialect: VieNeuDialect = VieNeuDialect.AUTO,
+    tuning: ClonedVoiceTuning? = null,
   ): ClonedVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
     val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri)
@@ -233,6 +238,8 @@ class NativeInferenceExecutor(private val context: Context) {
       speakerEmb = spk,
       styleTokens = style,
       description = if (denoise) "Voice Cloning · Denoise" else "Voice Cloning · Offline",
+      dialect = dialect,
+      tuning = tuning,
     )
   }
 
@@ -245,6 +252,7 @@ class NativeInferenceExecutor(private val context: Context) {
     cloningDir: File,
     refText: String = "",
     dialect: VieNeuDialect = VieNeuDialect.AUTO,
+    tuning: ClonedVoiceTuning? = null,
   ): ClonedTurboVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
     val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri, maxSeconds = 12f)
@@ -259,6 +267,7 @@ class NativeInferenceExecutor(private val context: Context) {
       description = if (denoise) "Turbo 48kHz · Cloning + Denoise" else "Turbo 48kHz · Voice Cloning",
       refText = refText,
       dialect = dialect,
+      tuning = tuning,
     )
   }
 
@@ -559,6 +568,11 @@ class NativeInferenceExecutor(private val context: Context) {
 
     val (nano, phonemizer) = getOrInitNanoLocked(paths.modelDir, hw.recommendedThreads)
     val voice = resolveVieNeuVoiceLocked(nano, params, paths.modelDir)
+    val effectiveDialect = if (params.vieNeuDialect != VieNeuDialect.AUTO) {
+      params.vieNeuDialect
+    } else {
+      voice.dialect
+    }
     val sampleRate = nano.sampleRate
     val backendLabel = "ONNX CPU (${hw.recommendedThreads}T · ${params.steps} steps)"
     val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
@@ -571,7 +585,7 @@ class NativeInferenceExecutor(private val context: Context) {
     try {
       for ((idx, chunkText) in plan.chunks.withIndex()) {
         onProgress(SynthesisProgress(idx, plan.chunks.size, backendLabel))
-        val phones = phonemizer.phonemizeChunk(chunkText)
+        val phones = phonemizer.phonemizeChunk(chunkText, effectiveDialect)
         if (phones.isBlank()) {
           onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
           continue
@@ -652,12 +666,17 @@ class NativeInferenceExecutor(private val context: Context) {
 
     val (nano, phonemizer) = getOrInitNanoLocked(paths.modelDir, hw.recommendedThreads)
     val voice = resolveVieNeuVoiceLocked(nano, params, paths.modelDir)
+    val effectiveDialect = if (params.vieNeuDialect != VieNeuDialect.AUTO) {
+      params.vieNeuDialect
+    } else {
+      voice.dialect
+    }
     val sampleRate = nano.sampleRate
     val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
     var prevChunkWav: FloatArray? = null
 
     for ((idx, chunkText) in plan.chunks.withIndex()) {
-      val phones = phonemizer.phonemizeChunk(chunkText)
+      val phones = phonemizer.phonemizeChunk(chunkText, effectiveDialect)
       if (phones.isBlank()) continue
       val rawWav = nano.infer(
         phones = phones,

@@ -278,7 +278,13 @@ class ModelRepository(private val context: Context) {
   fun listClonedVoices(): List<com.nexo.tts.core.model.VoiceProfile> {
     val refDir = voiceCloningRefDir()
     val turboClones = com.nexo.tts.core.nativetts.VieNeuVoiceStore.listClonedTurboVoices(refDir).map { rec ->
-      val parsedDialect = com.nexo.tts.core.nativetts.VieNeuVoiceStore.parseDialect(rec.dialect)
+      val parsedDialect = rec.tuning?.dialect ?: com.nexo.tts.core.nativetts.VieNeuVoiceStore.parseDialect(rec.dialect)
+      val effectiveTuning = rec.tuning?.copy(dialect = parsedDialect)
+        ?: com.nexo.tts.core.model.ClonedVoiceTuning.forPreset(
+          preset = com.nexo.tts.core.model.CloneTuningPreset.ORIGINAL_PROSODY,
+          engine = com.nexo.tts.core.model.EngineType.VIENEU_TURBO_ONNX,
+          dialect = parsedDialect,
+        )
       val dialectLabel = when (parsedDialect) {
         com.nexo.tts.core.model.VieNeuDialect.NORTH -> "Bắc"
         com.nexo.tts.core.model.VieNeuDialect.CENTRAL -> "Trung"
@@ -300,15 +306,29 @@ class ModelRepository(private val context: Context) {
         presetKey = "clone_turbo:${rec.id}",
         isCloned = true,
         dialect = parsedDialect,
+        cloneTuning = effectiveTuning,
       )
     }
     val nanoClones = com.nexo.tts.core.nativetts.VieNeuVoiceStore.listClonedVoices(refDir).map { rec ->
+      val parsedDialect = rec.tuning?.dialect ?: com.nexo.tts.core.nativetts.VieNeuVoiceStore.parseDialect(rec.dialect)
+      val effectiveTuning = rec.tuning?.copy(dialect = parsedDialect)
+        ?: com.nexo.tts.core.model.ClonedVoiceTuning.forPreset(
+          preset = com.nexo.tts.core.model.CloneTuningPreset.ORIGINAL_PROSODY,
+          engine = com.nexo.tts.core.model.EngineType.VIENEU_NANO,
+          dialect = parsedDialect,
+        )
+      val dialectLabel = when (parsedDialect) {
+        com.nexo.tts.core.model.VieNeuDialect.NORTH -> "Bắc"
+        com.nexo.tts.core.model.VieNeuDialect.CENTRAL -> "Trung"
+        com.nexo.tts.core.model.VieNeuDialect.SOUTH -> "Nam"
+        com.nexo.tts.core.model.VieNeuDialect.AUTO -> null
+      }
       com.nexo.tts.core.model.VoiceProfile(
         id = "clone_${rec.id}",
         modelId = "vieneu-v3-nano",
         name = "${rec.name} (Nano Clone)",
         languageCode = "vi",
-        languageLabel = "Tiếng Việt · Nano 24kHz",
+        languageLabel = listOfNotNull("Tiếng Việt · Nano 24kHz", dialectLabel).joinToString(" · "),
         gender = rec.gender,
         styleTag = rec.description.ifBlank { "Voice Cloning · Offline" },
         engine = com.nexo.tts.core.model.EngineType.VIENEU_NANO,
@@ -316,10 +336,18 @@ class ModelRepository(private val context: Context) {
         isOnline = false,
         presetKey = "clone:${rec.id}",
         isCloned = true,
-        dialect = com.nexo.tts.core.model.VieNeuDialect.AUTO,
+        dialect = parsedDialect,
+        cloneTuning = effectiveTuning,
       )
     }
     return nanoClones + turboClones
+  }
+
+  suspend fun updateClonedVoiceTuning(
+    voiceId: String,
+    tuning: com.nexo.tts.core.model.ClonedVoiceTuning,
+  ): Boolean = withContext(Dispatchers.IO) {
+    com.nexo.tts.core.nativetts.VieNeuVoiceStore.updateClonedVoiceTuning(voiceCloningRefDir(), voiceId, tuning)
   }
 
   suspend fun deleteClonedVoice(voiceId: String): Boolean = withContext(Dispatchers.IO) {

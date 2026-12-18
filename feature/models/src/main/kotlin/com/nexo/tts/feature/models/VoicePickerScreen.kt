@@ -72,7 +72,7 @@ import com.nexo.tts.core.ui.components.NexoSearchField
 import com.nexo.tts.core.ui.components.NexoVoiceAvatar
 import com.nexo.tts.core.ui.theme.LocalNexoColors
 
-private enum class VoicePickerFilter { ALL, VIETNAM, MALE, FEMALE, FAVORITES }
+private enum class VoicePickerFilter { ALL, CLONED, VIETNAM, MALE, FEMALE, FAVORITES }
 
 @Composable
 fun VoicePickerScreen(
@@ -104,6 +104,7 @@ fun VoicePickerScreen(
     voices.filter { v ->
       val matchFilter = when (filter) {
         VoicePickerFilter.ALL -> true
+        VoicePickerFilter.CLONED -> v.isCloned
         VoicePickerFilter.VIETNAM -> v.languageCode.equals("vi", ignoreCase = true)
         VoicePickerFilter.MALE -> v.gender.equals("Nam", ignoreCase = true)
         VoicePickerFilter.FEMALE -> v.gender.equals("Nữ", ignoreCase = true)
@@ -185,6 +186,12 @@ fun VoicePickerScreen(
           selected = filter == VoicePickerFilter.ALL,
           label = stringResource(R.string.picker_filter_all),
           onClick = { filter = VoicePickerFilter.ALL },
+        )
+        NexoFilterPill(
+          selected = filter == VoicePickerFilter.CLONED,
+          label = stringResource(R.string.picker_filter_cloned),
+          onClick = { filter = VoicePickerFilter.CLONED },
+          modifier = Modifier.testTag("voice_picker_filter_cloned"),
         )
         NexoFilterPill(
           selected = filter == VoicePickerFilter.VIETNAM,

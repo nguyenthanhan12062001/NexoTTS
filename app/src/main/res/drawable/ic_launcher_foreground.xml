@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/nexotts_icon_fg"
+        android:drawable="@drawable/nexotts_graphite_amber_icon_1797560138293"
         android:gravity="center" />
 </layer-list>

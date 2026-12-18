@@ -1,5 +1,9 @@
 package com.nexo.tts.core.nativetts
 
+import com.nexo.tts.core.model.CloneTuningPreset
+import com.nexo.tts.core.model.ClonedVoiceTuning
+import com.nexo.tts.core.model.EngineType
+import com.nexo.tts.core.model.VieNeuDialect
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -333,6 +337,161 @@ class VieNeuComponentsTest {
 
       assertTrue(VieNeuVoiceStore.deleteClonedVoice(dir, "clone_turbo_${saved.id}"))
       assertTrue(VieNeuVoiceStore.listClonedTurboVoices(dir).isEmpty())
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `seaG2pPhonemizer applies Southern and Central dialect rules without corrupting nang tone`() {
+    // AUTO and NORTH keep Northern IPA unchanged
+    assertEquals("zˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("da", "zˈaː1", VieNeuDialect.AUTO))
+    assertEquals("zˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("da", "zˈaː1", VieNeuDialect.NORTH))
+
+    // Initial d/gi -> j, r -> ɹ (South) / ɾ (Central), s -> ʃ, x & đ unchanged
+    assertEquals("jˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("da", "zˈaː1", VieNeuDialect.SOUTH))
+    assertEquals("jˈɔɜ", SeaG2pPhonemizer.applyVietnameseDialect("gió", "zˈɔɜ", VieNeuDialect.SOUTH))
+    assertEquals("ɹˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("ra", "zˈaː1", VieNeuDialect.SOUTH))
+    assertEquals("ɾˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("ra", "zˈaː1", VieNeuDialect.CENTRAL))
+    assertEquals("ʃˈaːɜŋ", SeaG2pPhonemizer.applyVietnameseDialect("sáng", "sˈaːɜŋ", VieNeuDialect.SOUTH))
+    assertEquals("sˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("xa", "sˈaː1", VieNeuDialect.SOUTH))
+    assertEquals("ɗˈaː1", SeaG2pPhonemizer.applyVietnameseDialect("đa", "ɗˈaː1", VieNeuDialect.SOUTH))
+
+    // Tone ngã (5) merges into hỏi (4) in Southern/Central, while tone nặng (6) MUST remain 6
+    assertEquals("kˈu4", SeaG2pPhonemizer.applyVietnameseDialect("cũ", "kˈu5", VieNeuDialect.SOUTH))
+    assertEquals("ŋˈaː4", SeaG2pPhonemizer.applyVietnameseDialect("ngã", "ŋˈaː5", VieNeuDialect.CENTRAL))
+    assertEquals("nˈiɛ6m", SeaG2pPhonemizer.applyVietnameseDialect("niệm", "nˈiɛ6m", VieNeuDialect.SOUTH))
+    assertEquals("bˈaː6n", SeaG2pPhonemizer.applyVietnameseDialect("bạn", "bˈaː6n", VieNeuDialect.CENTRAL))
+  }
+
+  @Test
+  fun `vieNeuVoiceStore parses preset regions and persists dialect for Nano and Turbo clones`() {
+    assertEquals(VieNeuDialect.SOUTH, VieNeuVoiceStore.parseDialect("Nam"))
+    assertEquals(VieNeuDialect.SOUTH, VieNeuVoiceStore.parseDialect("Miền Nam"))
+    assertEquals(VieNeuDialect.CENTRAL, VieNeuVoiceStore.parseDialect("Trung"))
+    assertEquals(VieNeuDialect.NORTH, VieNeuVoiceStore.parseDialect("Bắc"))
+    assertEquals(VieNeuDialect.AUTO, VieNeuVoiceStore.parseDialect(""))
+
+    val loaded = VieNeuVoiceStore.loadTurboPresets(null)
+    assertTrue(loaded.voices.values.any { it.region == "Nam" && it.dialect == VieNeuDialect.SOUTH })
+    assertTrue(loaded.voices.values.any { it.region == "Trung" && it.dialect == VieNeuDialect.CENTRAL })
+    assertTrue(loaded.voices.values.any { it.region == "Bắc" && it.dialect == VieNeuDialect.NORTH })
+
+    val dir = File(System.getProperty("java.io.tmpdir"), "nexo_dialect_store_${System.nanoTime()}")
+    try {
+      val spk = FloatArray(VieNeuVoiceStore.SPEAKER_EMB_DIM) { 0.1f }
+      val style = FloatArray(VieNeuVoiceStore.STYLE_LEN * VieNeuVoiceStore.STYLE_DIM) { 0.05f }
+      val nanoSaved = VieNeuVoiceStore.saveClonedVoice(
+        cloningDir = dir,
+        name = "Giọng Nam Nano",
+        gender = "Nữ",
+        speakerEmb = spk,
+        styleTokens = style,
+        dialect = VieNeuDialect.SOUTH,
+      )
+      val nanoLoaded = VieNeuVoiceStore.loadClonedVoice(dir, "clone:${nanoSaved.id}")
+      assertNotNull(nanoLoaded)
+      assertEquals(VieNeuDialect.SOUTH, nanoLoaded!!.dialect)
+
+      val turboSaved = VieNeuVoiceStore.saveClonedTurboVoice(
+        cloningDir = dir,
+        name = "Giọng Trung Turbo",
+        gender = "Nam",
+        speakerEmb = spk,
+        codes = listOf(IntArray(16) { it }),
+        refText = "Xin chào miền Trung",
+        dialect = VieNeuDialect.CENTRAL,
+      )
+      val turboLoaded = VieNeuVoiceStore.loadClonedTurboVoice(dir, "clone_turbo:${turboSaved.id}")
+      assertNotNull(turboLoaded)
+      assertEquals(VieNeuDialect.CENTRAL, turboLoaded!!.dialect)
+      assertEquals("Xin chào miền Trung", turboLoaded.refText)
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `vieNeuAudioDsp timeStretch scales duration proportionally without NaN`() {
+    val sr = 24_000
+    val wav = FloatArray(sr) { i -> (0.4 * sin(2.0 * PI * 220.0 * i / sr)).toFloat() }
+
+    val unchanged = VieNeuAudioDsp.timeStretch(wav, sr, speed = 1.0f)
+    assertEquals(wav.size, unchanged.size)
+
+    val faster = VieNeuAudioDsp.timeStretch(wav, sr, speed = 1.5f)
+    assertTrue(faster.all { it.isFinite() })
+    assertTrue("Expected faster output shorter than input, got ${faster.size}", faster.size < (wav.size * 0.8f).toInt())
+
+    val slower = VieNeuAudioDsp.timeStretch(wav, sr, speed = 0.75f)
+    assertTrue(slower.all { it.isFinite() })
+    assertTrue("Expected slower output longer than input, got ${slower.size}", slower.size > (wav.size * 1.15f).toInt())
+  }
+
+  @Test
+  fun `clonedVoiceTuning presets and updateClonedVoiceTuning persist per voice for Nano and Turbo`() {
+    val nanoOrig = ClonedVoiceTuning.forPreset(
+      preset = CloneTuningPreset.ORIGINAL_PROSODY,
+      engine = EngineType.VIENEU_NANO,
+      dialect = VieNeuDialect.AUTO,
+    )
+    assertEquals(CloneTuningPreset.ORIGINAL_PROSODY, nanoOrig.preset)
+    assertEquals(24, nanoOrig.steps)
+    assertEquals(3.5f, nanoOrig.cfg, 1e-4f)
+    assertEquals(0.0f, nanoOrig.sway, 1e-4f)
+    assertEquals(1.0f, nanoOrig.speed, 1e-4f)
+
+    val turboClear = ClonedVoiceTuning.forPreset(
+      preset = CloneTuningPreset.CLEAR_STABLE,
+      engine = EngineType.VIENEU_TURBO_ONNX,
+      dialect = VieNeuDialect.SOUTH,
+    )
+    assertEquals(CloneTuningPreset.CLEAR_STABLE, turboClear.preset)
+    assertEquals(0.45f, turboClear.noiseScale, 1e-4f)
+    assertEquals(VieNeuDialect.SOUTH, turboClear.dialect)
+
+    val dir = File(System.getProperty("java.io.tmpdir"), "nexo_tuning_store_${System.nanoTime()}")
+    try {
+      val spk = FloatArray(VieNeuVoiceStore.SPEAKER_EMB_DIM) { 0.12f }
+      val style = FloatArray(VieNeuVoiceStore.STYLE_LEN * VieNeuVoiceStore.STYLE_DIM) { 0.04f }
+
+      val nanoSaved = VieNeuVoiceStore.saveClonedVoice(
+        cloningDir = dir,
+        name = "Giọng Gốc Nano",
+        gender = "Nữ",
+        speakerEmb = spk,
+        styleTokens = style,
+        dialect = VieNeuDialect.AUTO,
+        tuning = nanoOrig,
+      )
+      val nanoUpdated = ClonedVoiceTuning(
+        preset = CloneTuningPreset.CUSTOM,
+        speed = 1.1f,
+        steps = 16,
+        cfg = 2.5f,
+        sway = -0.25f,
+        noiseScale = 0.65f,
+        dialect = VieNeuDialect.SOUTH,
+      )
+      assertTrue(VieNeuVoiceStore.updateClonedVoiceTuning(dir, "clone_${nanoSaved.id}", nanoUpdated))
+
+      val nanoListed = VieNeuVoiceStore.listClonedVoices(dir).first { it.id == nanoSaved.id }
+      assertEquals(nanoUpdated, nanoListed.tuning)
+      assertEquals("SOUTH", nanoListed.dialect)
+
+      val turboSaved = VieNeuVoiceStore.saveClonedTurboVoice(
+        cloningDir = dir,
+        name = "Giọng Turbo",
+        gender = "Nam",
+        speakerEmb = spk,
+        codes = listOf(IntArray(16) { it + 1 }),
+        dialect = VieNeuDialect.NORTH,
+      )
+      assertTrue(VieNeuVoiceStore.updateClonedVoiceTuning(dir, "clone_turbo_${turboSaved.id}", turboClear))
+
+      val turboListed = VieNeuVoiceStore.listClonedTurboVoices(dir).first { it.id == turboSaved.id }
+      assertEquals(turboClear, turboListed.tuning)
+      assertEquals("SOUTH", turboListed.dialect)
     } finally {
       dir.deleteRecursively()
     }

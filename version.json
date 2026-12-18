@@ -9,32 +9,35 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 14,
+  "latestVersionCode": 16,
   "channels": {
     "stable": {
-      "versionName": "2.0.0",
-      "versionCode": 13,
-      "tag": "v2.0.0",
+      "versionName": "2.1.0",
+      "versionCode": 15,
+      "tag": "v2.1.0",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v2.0.0 introduces the Creative Voice Studio redesign (Graphite & Amber 10-screen UI, 4-tab navigation, dedicated Voice Picker, Document Reader, Voice Cloning, and Now Playing screens) alongside completion sound alerts.",
+      "updateMessage": "NexoTTS v2.1.0 introduces a dedicated Voice Cloning workspace with per-voice prosody tuning presets and live preview, fixes regional Vietnamese accent & tone handling for cloned voices, and refreshes the launcher icon set to match the Graphite & Amber theme.",
       "releaseNotes": [
-        "Redesigned NexoTTS v2.0 Creative Voice Studio UI across all 10 screens with Graphite & Amber theme and 4-tab navigation (Studio, Library, Models, Settings).",
-        "Added dedicated Voice Picker 2-column grid, Document Reader, Voice Cloning, Now Playing, and About screens.",
-        "Added pleasant completion sound chime and notification when speech synthesis or voice cloning finishes."
+        "Separated Voice Cloning into a dedicated 2-tab workspace (My Clones + Create New) with per-voice persisted tuning presets (Original Prosody, Balanced, Clear & Stable, Custom) and a live voice test sandbox.",
+        "Added quick Clone access in the Studio header bar and a Cloned filter pill in Voice Picker.",
+        "Fixed Vietnamese regional dialect IPA mapping so cloned voices preserve Southern/Central accents without corrupting the nặng tone, and added explicit Nano vs Turbo ONNX engine selection.",
+        "Updated the adaptive and mipmap launcher icon set to match the Graphite & Amber Creative Voice Studio theme."
       ]
     },
     "beta": {
-      "versionName": "2.0.0-beta.1",
-      "versionCode": 14,
-      "tag": "beta-v2.0.0-beta.1",
+      "versionName": "2.1.0-beta.1",
+      "versionCode": 16,
+      "tag": "beta-v2.1.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v2.0.0-beta.1 Creative Voice Studio preview with 10-screen Graphite & Amber UI and completion chime.",
+      "updateMessage": "NexoTTS v2.1.0-beta.1 preview with dedicated Voice Cloning workspace, per-voice prosody tuning, regional accent fix, and Graphite & Amber launcher icons.",
       "releaseNotes": [
-        "Creative Voice Studio 10-screen UI redesign and completion notification chime preview."
+        "Dedicated Voice Cloning workspace with per-voice tuning presets and live preview sandbox.",
+        "Fixed regional Vietnamese dialect IPA tone handling for cloned voices.",
+        "Refreshed Graphite & Amber launcher icon set."
       ]
     }
   },

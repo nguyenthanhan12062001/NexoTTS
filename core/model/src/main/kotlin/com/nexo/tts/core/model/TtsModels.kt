@@ -62,6 +62,89 @@ enum class VieNeuDialect {
 }
 
 @Serializable
+enum class CloneTuningPreset {
+  ORIGINAL_PROSODY,
+  BALANCED,
+  CLEAR_STABLE,
+  CUSTOM,
+}
+
+@Serializable
+data class ClonedVoiceTuning(
+  val preset: CloneTuningPreset = CloneTuningPreset.ORIGINAL_PROSODY,
+  val speed: Float = 1.0f,
+  val steps: Int = 16,
+  val cfg: Float = 3.5f,
+  val sway: Float = 0.0f,
+  val noiseScale: Float = 0.58f,
+  val dialect: VieNeuDialect = VieNeuDialect.AUTO,
+) {
+  companion object {
+    fun forPreset(
+      preset: CloneTuningPreset,
+      engine: EngineType,
+      dialect: VieNeuDialect = VieNeuDialect.AUTO,
+    ): ClonedVoiceTuning = when (preset) {
+      CloneTuningPreset.ORIGINAL_PROSODY -> if (engine == EngineType.VIENEU_NANO) {
+        ClonedVoiceTuning(
+          preset = preset,
+          speed = 1.0f,
+          steps = 24,
+          cfg = 3.5f,
+          sway = 0.0f,
+          noiseScale = 0.667f,
+          dialect = dialect,
+        )
+      } else {
+        ClonedVoiceTuning(
+          preset = preset,
+          speed = 1.0f,
+          steps = 16,
+          cfg = 3.0f,
+          sway = 0.0f,
+          noiseScale = 0.55f,
+          dialect = dialect,
+        )
+      }
+      CloneTuningPreset.BALANCED -> ClonedVoiceTuning(
+        preset = preset,
+        speed = 1.0f,
+        steps = 16,
+        cfg = 3.0f,
+        sway = 0.0f,
+        noiseScale = 0.667f,
+        dialect = dialect,
+      )
+      CloneTuningPreset.CLEAR_STABLE -> if (engine == EngineType.VIENEU_NANO) {
+        ClonedVoiceTuning(
+          preset = preset,
+          speed = 0.95f,
+          steps = 24,
+          cfg = 2.5f,
+          sway = -0.25f,
+          noiseScale = 0.667f,
+          dialect = dialect,
+        )
+      } else {
+        ClonedVoiceTuning(
+          preset = preset,
+          speed = 0.95f,
+          steps = 16,
+          cfg = 3.0f,
+          sway = 0.0f,
+          noiseScale = 0.45f,
+          dialect = dialect,
+        )
+      }
+      CloneTuningPreset.CUSTOM -> ClonedVoiceTuning(
+        preset = preset,
+        dialect = dialect,
+      )
+    }
+  }
+}
+
+@Serializable
 data class VoiceProfile(
   val id: String,
   val modelId: String,
@@ -77,6 +160,7 @@ data class VoiceProfile(
   val presetKey: String? = null,
   val isCloned: Boolean = false,
   val dialect: VieNeuDialect = VieNeuDialect.AUTO,
+  val cloneTuning: ClonedVoiceTuning? = null,
 )
 
 @Serializable

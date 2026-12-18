@@ -102,6 +102,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.tts.core.model.CloneTuningPreset
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.SynthesisState
 import com.nexo.tts.core.model.TtsSynthesisParams
@@ -210,6 +211,8 @@ fun StudioScreen(
           StudioHeaderBar(
             isOnline = state.isOnlineMode,
             hasUpdateBadge = hasUpdateBadge,
+            clonedCount = state.clonedVoices.size,
+            onOpenVoiceCloning = onOpenVoiceCloning,
             onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
             onOpenSettings = onOpenSettings,
           )
@@ -313,6 +316,8 @@ fun StudioScreen(
             StudioHeaderBar(
               isOnline = state.isOnlineMode,
               hasUpdateBadge = hasUpdateBadge,
+              clonedCount = state.clonedVoices.size,
+              onOpenVoiceCloning = onOpenVoiceCloning,
               onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
               onOpenSettings = onOpenSettings,
             )
@@ -431,6 +436,8 @@ fun StudioScreen(
 private fun StudioHeaderBar(
   isOnline: Boolean,
   hasUpdateBadge: Boolean,
+  clonedCount: Int,
+  onOpenVoiceCloning: () -> Unit,
   onToggleOnlineMode: () -> Unit,
   onOpenSettings: () -> Unit,
 ) {
@@ -444,9 +451,9 @@ private fun StudioHeaderBar(
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      NexoBrandWaveformMark(size = 26.dp)
+      NexoBrandWaveformMark(size = 24.dp)
       NexoWordmark()
     }
     Row(
@@ -455,7 +462,42 @@ private fun StudioHeaderBar(
     ) {
       Surface(
         modifier = Modifier
-          .heightIn(min = 40.dp)
+          .minimumInteractiveComponentSize()
+          .heightIn(min = 38.dp)
+          .clip(RoundedCornerShape(20.dp))
+          .clickable(onClick = onOpenVoiceCloning)
+          .testTag("studio_header_clone_button"),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.RecordVoiceOver,
+            contentDescription = stringResource(R.string.title_voice_cloning),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = if (clonedCount > 0) {
+              "${stringResource(R.string.studio_clone_pill)} ($clonedCount)"
+            } else {
+              stringResource(R.string.studio_clone_pill)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+          )
+        }
+      }
+      Surface(
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .heightIn(min = 38.dp)
           .clip(RoundedCornerShape(20.dp))
           .clickable(onClick = onToggleOnlineMode)
           .testTag("studio_mode_pill"),
@@ -467,7 +509,7 @@ private fun StudioHeaderBar(
         ),
       ) {
         Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -487,8 +529,9 @@ private fun StudioHeaderBar(
           }
           Text(
             text = stringResource(if (isOnline) R.string.mode_online else R.string.mode_offline),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = if (isOnline) MaterialTheme.colorScheme.primary else nexoColors.success,
+            maxLines = 1,
           )
         }
       }
@@ -982,73 +1025,110 @@ private fun StudioVoiceControlsCard(
             )
           }
 
-          when (state.selectedVoice.engine) {
-            EngineType.VIENEU_NANO -> {
-              VieNeuNanoControls(
-                params = state.params,
-                clonedVoices = state.clonedVoices,
-                selectedVoiceId = state.selectedVoice.id,
-                isEnrollingVoice = state.isEnrollingVoice,
-                onUpdateParams = viewModel::onUpdateParams,
-                onPickAudioForCloning = onOpenVoiceCloning,
-                onSelectClonedVoice = viewModel::onSelectVoice,
-                onDeleteClonedVoice = viewModel::deleteClonedVoice,
-              )
-            }
-            EngineType.VIENEU_TURBO_ONNX -> {
-              VieNeuTurboOnnxControls(
-                params = state.params,
-                clonedVoices = state.clonedVoices,
-                selectedVoiceId = state.selectedVoice.id,
-                isEnrollingVoice = state.isEnrollingVoice,
-                onUpdateParams = viewModel::onUpdateParams,
-                onPickAudioForCloning = onOpenVoiceCloning,
-                onSelectClonedVoice = viewModel::onSelectVoice,
-                onDeleteClonedVoice = viewModel::deleteClonedVoice,
-              )
-            }
-            else -> {
-              if (state.selectedVoice.engine == EngineType.VIENEU_TURBO) {
-                VieNeuDialectSelector(
-                  selected = state.params.vieNeuDialect,
-                  onSelect = { viewModel.onUpdateParams(state.params.copy(vieNeuDialect = it)) },
-                )
-                VoiceParameterSliderRow(
-                  label = stringResource(R.string.control_noise_scale),
-                  valueText = String.format(Locale.US, "%.2f", state.params.noiseScale),
-                  value = state.params.noiseScale,
-                  valueRange = 0.1f..1.0f,
-                  step = 0.05f,
-                  onValueChange = { viewModel.onUpdateParams(state.params.copy(noiseScale = it)) },
-                )
-              }
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          if (state.selectedVoice.isCloned) {
+            val activePreset = state.selectedVoice.cloneTuning?.preset ?: CloneTuningPreset.ORIGINAL_PROSODY
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(onClick = onOpenVoiceCloning)
+                .testTag("studio_active_clone_tuning_banner"),
+            ) {
               Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .heightIn(min = 48.dp)
-                  .clickable(onClick = onOpenVoiceCloning)
-                  .padding(vertical = 4.dp)
-                  .testTag("studio_open_cloning_row"),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 Icon(
                   imageVector = Icons.Filled.RecordVoiceOver,
                   contentDescription = null,
                   tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(20.dp),
+                  modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(stringResource(R.string.title_voice_cloning), style = MaterialTheme.typography.titleSmall)
                   Text(
-                    text = stringResource(R.string.control_voice_cloning),
+                    text = stringResource(
+                      R.string.studio_clone_active_tuning,
+                      stringResource(clonePresetLabelRes(activePreset)),
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                  Text(
+                    text = stringResource(R.string.studio_clone_manage_cta),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                  imageVector = Icons.Filled.ChevronRight,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                )
               }
+            }
+          }
+
+          when (state.selectedVoice.engine) {
+            EngineType.VIENEU_NANO -> {
+              VieNeuNanoControls(
+                params = state.params,
+                onUpdateParams = viewModel::onUpdateParams,
+              )
+            }
+            EngineType.VIENEU_TURBO_ONNX -> {
+              VieNeuTurboOnnxControls(
+                params = state.params,
+                onUpdateParams = viewModel::onUpdateParams,
+              )
+            }
+            EngineType.VIENEU_TURBO -> {
+              VieNeuDialectSelector(
+                selected = state.params.vieNeuDialect,
+                onSelect = { viewModel.onUpdateParams(state.params.copy(vieNeuDialect = it)) },
+              )
+              VoiceParameterSliderRow(
+                label = stringResource(R.string.control_noise_scale),
+                valueText = String.format(Locale.US, "%.2f", state.params.noiseScale),
+                value = state.params.noiseScale,
+                valueRange = 0.1f..1.0f,
+                step = 0.05f,
+                onValueChange = { viewModel.onUpdateParams(state.params.copy(noiseScale = it)) },
+              )
+            }
+            else -> Unit
+          }
+
+          if (!state.selectedVoice.isCloned) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(onClick = onOpenVoiceCloning)
+                .padding(vertical = 4.dp)
+                .testTag("studio_open_cloning_row"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.RecordVoiceOver,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.title_voice_cloning), style = MaterialTheme.typography.titleSmall)
+                Text(
+                  text = stringResource(R.string.studio_clone_manage_cta),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
           }
 
@@ -1096,12 +1176,26 @@ private fun StudioVoiceControlsCard(
             }
             TextButton(
               onClick = {
+                val savedTuning = state.selectedVoice.cloneTuning
                 viewModel.onUpdateParams(
-                  TtsSynthesisParams(
-                    speakerId = state.selectedVoice.speakerId,
-                    voicePresetKey = state.selectedVoice.presetKey,
-                    vieNeuDialect = state.selectedVoice.dialect,
-                  ),
+                  if (savedTuning != null) {
+                    TtsSynthesisParams(
+                      speed = savedTuning.speed,
+                      steps = savedTuning.steps,
+                      cfg = savedTuning.cfg,
+                      sway = savedTuning.sway,
+                      noiseScale = savedTuning.noiseScale,
+                      speakerId = state.selectedVoice.speakerId,
+                      voicePresetKey = state.selectedVoice.presetKey,
+                      vieNeuDialect = savedTuning.dialect,
+                    )
+                  } else {
+                    TtsSynthesisParams(
+                      speakerId = state.selectedVoice.speakerId,
+                      voicePresetKey = state.selectedVoice.presetKey,
+                      vieNeuDialect = state.selectedVoice.dialect,
+                    )
+                  },
                 )
               },
               modifier = Modifier.heightIn(min = 48.dp),

@@ -35,12 +35,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,12 +72,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.tts.core.model.CloneTuningPreset
+import com.nexo.tts.core.model.ModelInstallStatus
+import com.nexo.tts.core.model.VieNeuDialect
+import com.nexo.tts.core.model.VoiceProfile
 import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.NexoFilterPill
 import com.nexo.tts.core.ui.components.NexoVoiceAvatar
 import com.nexo.tts.core.ui.components.formatDurationMs
 import com.nexo.tts.core.ui.components.formatFileSize
+import com.nexo.tts.core.ui.theme.LocalNexoColors
 import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
+
+private const val MODEL_ID_VIENEU_NANO = "vieneu-v3-nano"
+private const val MODEL_ID_VIENEU_TURBO_ONNX = "vieneu-v3-turbo-onnx-fp32"
+
+private enum class CloneWorkspaceTab { VOICES, CREATE }
 
 private data class SelectedAudioMeta(
   val uri: Uri,
@@ -97,10 +108,33 @@ fun VoiceCloningScreen(
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
 
+  val nanoInstalled = state.modelStates[MODEL_ID_VIENEU_NANO]?.status == ModelInstallStatus.INSTALLED
+  val turboInstalled = state.modelStates[MODEL_ID_VIENEU_TURBO_ONNX]?.status == ModelInstallStatus.INSTALLED
+
+  var activeTab by rememberSaveable {
+    mutableStateOf(if (state.clonedVoices.isNotEmpty()) CloneWorkspaceTab.VOICES else CloneWorkspaceTab.CREATE)
+  }
+  var inspectedCloneId by rememberSaveable {
+    mutableStateOf(
+      state.selectedVoice.takeIf { it.isCloned }?.id ?: state.clonedVoices.firstOrNull()?.id,
+    )
+  }
+  var wasEnrolling by remember { mutableStateOf(false) }
+
   var selectedAudio by remember { mutableStateOf<SelectedAudioMeta?>(null) }
   var voiceName by remember { mutableStateOf("") }
   var selectedGender by remember { mutableStateOf("Nữ") }
-  var enableDenoise by remember { mutableStateOf(true) }
+  var selectedDialect by remember { mutableStateOf(VieNeuDialect.AUTO) }
+  var selectedEngineModelId by remember(nanoInstalled, turboInstalled) {
+    mutableStateOf(
+      when {
+        nanoInstalled -> MODEL_ID_VIENEU_NANO
+        turboInstalled -> MODEL_ID_VIENEU_TURBO_ONNX
+        else -> MODEL_ID_VIENEU_NANO
+      },
+    )
+  }
+  var enableDenoise by remember { mutableStateOf(false) }
 
   val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
@@ -112,6 +146,22 @@ fun VoiceCloningScreen(
     }
   }
 
+  // Keep inspectedCloneId valid and auto-switch to Voices tab after enrolling a new clone
+  LaunchedEffect(state.isEnrollingVoice, state.clonedVoices, state.selectedVoice.id) {
+    if (wasEnrolling && !state.isEnrollingVoice && state.selectedVoice.isCloned) {
+      inspectedCloneId = state.selectedVoice.id
+      activeTab = CloneWorkspaceTab.VOICES
+      selectedAudio = null
+      voiceName = ""
+    }
+    wasEnrolling = state.isEnrollingVoice
+
+    if (inspectedCloneId == null || state.clonedVoices.none { it.id == inspectedCloneId }) {
+      inspectedCloneId = state.selectedVoice.takeIf { it.isCloned }?.id
+        ?: state.clonedVoices.firstOrNull()?.id
+    }
+  }
+
   LaunchedEffect(state.snackbarMessage) {
     state.snackbarMessage?.let {
       snackbarHostState.showSnackbar(it)
@@ -119,6 +169,8 @@ fun VoiceCloningScreen(
     }
   }
 
+  val inspectedClone = state.clonedVoices.firstOrNull { it.id == inspectedCloneId }
+    ?: state.clonedVoices.firstOrNull()
   val enrolledTemplate = stringResource(R.string.clone_enrolled_notice)
   val missingModelNotice = stringResource(R.string.clone_missing_model_notice)
 
@@ -136,14 +188,16 @@ fun VoiceCloningScreen(
         .padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
+      val isWide = maxWidth >= 780.dp
       Column(
         modifier = Modifier
-          .widthIn(max = 820.dp)
+          .widthIn(max = if (isWide) 980.dp else 820.dp)
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
+        // Header
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -161,86 +215,23 @@ fun VoiceCloningScreen(
           )
         }
 
-        // Glowing acoustic hero section
-        Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        // Dedicated 2-tab workspace switch
+        Row(
           modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 20.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-          ) {
-            Box(
-              modifier = Modifier
-                .size(96.dp)
-                .background(
-                  brush = Brush.radialGradient(
-                    colors = listOf(
-                      MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                      MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                      Color.Transparent,
-                    ),
-                  ),
-                  shape = CircleShape,
-                ),
-              contentAlignment = Alignment.Center,
-            ) {
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-                modifier = Modifier.size(64.dp),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Filled.Mic,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp),
-                  )
-                }
-              }
-            }
-
-            Text(
-              text = stringResource(R.string.clone_hero_title),
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-            )
-            Text(
-              text = stringResource(R.string.clone_hero_desc),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-            )
-
-            Button(
-              onClick = { audioPicker.launch(arrayOf("audio/*")) },
-              enabled = !state.isEnrollingVoice,
-              shape = RoundedCornerShape(14.dp),
-              colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-              ),
-              modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .testTag("clone_pick_file_cta"),
-            ) {
-              Icon(Icons.Outlined.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = stringResource(R.string.clone_pick_file_cta),
-                style = MaterialTheme.typography.labelLarge,
-              )
-            }
-          }
+          NexoFilterPill(
+            label = stringResource(R.string.clone_tab_voices, state.clonedVoices.size),
+            selected = activeTab == CloneWorkspaceTab.VOICES,
+            onClick = { activeTab = CloneWorkspaceTab.VOICES },
+            modifier = Modifier.testTag("clone_tab_voices"),
+          )
+          NexoFilterPill(
+            label = stringResource(R.string.clone_tab_create),
+            selected = activeTab == CloneWorkspaceTab.CREATE,
+            onClick = { activeTab = CloneWorkspaceTab.CREATE },
+            modifier = Modifier.testTag("clone_tab_create"),
+          )
         }
 
         if (state.isEnrollingVoice) {
@@ -250,7 +241,9 @@ fun VoiceCloningScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
           ) {
             Column(
-              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Text(
@@ -262,217 +255,602 @@ fun VoiceCloningScreen(
           }
         }
 
-        // Selected file form
-        selectedAudio?.let { meta ->
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Column(
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        when (activeTab) {
+          CloneWorkspaceTab.VOICES -> {
+            if (state.clonedVoices.isEmpty()) {
+              Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
               ) {
-                Icon(
-                  imageVector = Icons.Filled.AudioFile,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                   Text(
-                    text = stringResource(R.string.clone_selected_file_label),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stringResource(R.string.clone_empty_list),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                   )
-                  Text(
-                    text = meta.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  val infoParts = buildList {
-                    meta.durationMs?.takeIf { it > 0L }?.let { add(formatDurationMs(it)) }
-                    meta.sizeBytes?.takeIf { it > 0L }?.let { add(formatFileSize(it)) }
-                  }
-                  if (infoParts.isNotEmpty()) {
-                    Text(
-                      text = infoParts.joinToString(" · "),
-                      style = NexoMonoTextStyle,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                  Button(
+                    onClick = { activeTab = CloneWorkspaceTab.CREATE },
+                    modifier = Modifier
+                      .heightIn(min = 48.dp)
+                      .testTag("clone_empty_create_cta"),
+                  ) {
+                    Text(stringResource(R.string.clone_tab_create))
                   }
                 }
               }
-
-              OutlinedTextField(
-                value = voiceName,
-                onValueChange = { voiceName = it },
-                label = { Text(stringResource(R.string.clone_name_label)) },
-                placeholder = { Text(stringResource(R.string.clone_name_hint)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("clone_name_input"),
-              )
-
-              Text(
-                text = stringResource(R.string.clone_gender_label),
-                style = MaterialTheme.typography.labelLarge,
-              )
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NexoFilterPill(
-                  label = stringResource(R.string.picker_filter_female),
-                  selected = selectedGender == "Nữ",
-                  onClick = { selectedGender = "Nữ" },
-                )
-                NexoFilterPill(
-                  label = stringResource(R.string.picker_filter_male),
-                  selected = selectedGender == "Nam",
-                  onClick = { selectedGender = "Nam" },
-                )
-                NexoFilterPill(
-                  label = stringResource(R.string.clone_gender_neutral),
-                  selected = selectedGender == "Trung tính",
-                  onClick = { selectedGender = "Trung tính" },
-                )
-              }
-
+            } else if (isWide && inspectedClone != null) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
               ) {
-                Text(
-                  text = stringResource(R.string.clone_denoise_label),
-                  style = MaterialTheme.typography.bodyMedium,
-                  modifier = Modifier.weight(1f),
+                SavedClonedVoicesList(
+                  voices = state.clonedVoices,
+                  inspectedId = inspectedClone.id,
+                  activeStudioVoiceId = state.selectedVoice.id,
+                  onSelectClone = { inspectedCloneId = it.id },
+                  onDeleteClone = viewModel::deleteClonedVoice,
+                  modifier = Modifier.weight(0.42f),
                 )
-                Switch(
-                  checked = enableDenoise,
-                  onCheckedChange = { enableDenoise = it },
-                )
-              }
-
-              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                  onClick = { selectedAudio = null },
-                  modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                  Text(stringResource(R.string.action_cancel))
-                }
-                Button(
-                  onClick = {
-                    viewModel.enrollClonedVoice(
-                      voiceName = voiceName,
-                      gender = selectedGender,
-                      audioUri = meta.uri,
-                      denoise = enableDenoise,
-                      successTemplate = enrolledTemplate,
-                      missingModelMessage = missingModelNotice,
-                    )
+                VoiceCloneTuningPanel(
+                  voice = inspectedClone,
+                  synthesisState = state.synthesisState,
+                  playback = state.playback,
+                  onUpdateTuning = { viewModel.updateClonedVoiceTuning(inspectedClone, it) },
+                  onPreviewVoice = { sample, tuning ->
+                    viewModel.previewClonedVoice(inspectedClone, sample, tuning)
                   },
-                  enabled = voiceName.isNotBlank() && !state.isEnrollingVoice,
-                  colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                  ),
-                  modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("clone_create_cta"),
-                ) {
-                  Text(stringResource(R.string.clone_create_cta))
-                }
+                  onStopPreview = { viewModel.cancelSynthesis() },
+                  onUseInStudio = { tuning ->
+                    viewModel.updateClonedVoiceTuning(inspectedClone, tuning)
+                    viewModel.onSelectVoice(inspectedClone.copy(dialect = tuning.dialect, cloneTuning = tuning))
+                    onNavigateBack()
+                  },
+                  modifier = Modifier.weight(0.58f),
+                )
               }
+            } else {
+              SavedClonedVoicesList(
+                voices = state.clonedVoices,
+                inspectedId = inspectedClone?.id,
+                activeStudioVoiceId = state.selectedVoice.id,
+                onSelectClone = { inspectedCloneId = it.id },
+                onDeleteClone = viewModel::deleteClonedVoice,
+              )
+              if (inspectedClone != null) {
+                VoiceCloneTuningPanel(
+                  voice = inspectedClone,
+                  synthesisState = state.synthesisState,
+                  playback = state.playback,
+                  onUpdateTuning = { viewModel.updateClonedVoiceTuning(inspectedClone, it) },
+                  onPreviewVoice = { sample, tuning ->
+                    viewModel.previewClonedVoice(inspectedClone, sample, tuning)
+                  },
+                  onStopPreview = { viewModel.cancelSynthesis() },
+                  onUseInStudio = { tuning ->
+                    viewModel.updateClonedVoiceTuning(inspectedClone, tuning)
+                    viewModel.onSelectVoice(inspectedClone.copy(dialect = tuning.dialect, cloneTuning = tuning))
+                    onNavigateBack()
+                  },
+                )
+              }
+            }
+          }
+
+          CloneWorkspaceTab.CREATE -> {
+            CreateCloneTabContent(
+              selectedAudio = selectedAudio,
+              voiceName = voiceName,
+              selectedGender = selectedGender,
+              selectedDialect = selectedDialect,
+              selectedEngineModelId = selectedEngineModelId,
+              enableDenoise = enableDenoise,
+              nanoInstalled = nanoInstalled,
+              turboInstalled = turboInstalled,
+              isEnrollingVoice = state.isEnrollingVoice,
+              onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+              onVoiceNameChange = { voiceName = it },
+              onSelectGender = { selectedGender = it },
+              onSelectDialect = { selectedDialect = it },
+              onSelectEngine = { selectedEngineModelId = it },
+              onToggleDenoise = { enableDenoise = it },
+              onClearSelection = { selectedAudio = null },
+              onCreateClone = { meta ->
+                viewModel.enrollClonedVoice(
+                  voiceName = voiceName,
+                  gender = selectedGender,
+                  audioUri = meta.uri,
+                  denoise = enableDenoise,
+                  successTemplate = enrolledTemplate,
+                  missingModelMessage = missingModelNotice,
+                  targetModelId = selectedEngineModelId,
+                  dialect = selectedDialect,
+                )
+              },
+            )
+          }
+        }
+
+        Spacer(Modifier.height(12.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun SavedClonedVoicesList(
+  voices: List<VoiceProfile>,
+  inspectedId: String?,
+  activeStudioVoiceId: String,
+  onSelectClone: (VoiceProfile) -> Unit,
+  onDeleteClone: (VoiceProfile) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    voices.forEach { voice ->
+      val isInspected = voice.id == inspectedId
+      val isStudioActive = voice.id == activeStudioVoiceId
+      val preset = voice.cloneTuning?.preset ?: CloneTuningPreset.ORIGINAL_PROSODY
+      val dialectLabel = stringResource(dialectLabelRes(voice.cloneTuning?.dialect ?: voice.dialect))
+      val engineLabel = stringResource(engineBadgeRes(voice.engine))
+      val presetLabel = stringResource(clonePresetLabelRes(preset))
+
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isInspected) {
+          MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        } else {
+          MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+          width = if (isInspected) 1.5.dp else 1.dp,
+          color = if (isInspected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { onSelectClone(voice) }
+          .testTag("clone_saved_card_${voice.id}"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          NexoVoiceAvatar(
+            name = voice.name,
+            isOnline = false,
+            isCloned = true,
+            size = 42.dp,
+          )
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text = voice.name,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = "$engineLabel · $dialectLabel",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = presetLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (isStudioActive) {
+            Icon(
+              imageVector = Icons.Filled.CheckCircle,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          IconButton(
+            onClick = { onDeleteClone(voice) },
+            modifier = Modifier.testTag("clone_delete_${voice.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.DeleteOutline,
+              contentDescription = stringResource(R.string.action_delete),
+              tint = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CreateCloneTabContent(
+  selectedAudio: SelectedAudioMeta?,
+  voiceName: String,
+  selectedGender: String,
+  selectedDialect: VieNeuDialect,
+  selectedEngineModelId: String,
+  enableDenoise: Boolean,
+  nanoInstalled: Boolean,
+  turboInstalled: Boolean,
+  isEnrollingVoice: Boolean,
+  onPickAudio: () -> Unit,
+  onVoiceNameChange: (String) -> Unit,
+  onSelectGender: (String) -> Unit,
+  onSelectDialect: (VieNeuDialect) -> Unit,
+  onSelectEngine: (String) -> Unit,
+  onToggleDenoise: (Boolean) -> Unit,
+  onClearSelection: () -> Unit,
+  onCreateClone: (SelectedAudioMeta) -> Unit,
+) {
+  // Glowing acoustic hero section
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(96.dp)
+          .background(
+            brush = Brush.radialGradient(
+              colors = listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                Color.Transparent,
+              ),
+            ),
+            shape = CircleShape,
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+          modifier = Modifier.size(64.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Filled.Mic,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(30.dp),
+            )
+          }
+        }
+      }
+
+      Text(
+        text = stringResource(R.string.clone_hero_title),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+      )
+      Text(
+        text = stringResource(R.string.clone_hero_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+      )
+
+      Button(
+        onClick = onPickAudio,
+        enabled = !isEnrollingVoice,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 52.dp)
+          .testTag("clone_pick_file_cta"),
+      ) {
+        Icon(Icons.Outlined.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+          text = stringResource(R.string.clone_pick_file_cta),
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+    }
+  }
+
+  selectedAudio?.let { meta ->
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = MaterialTheme.colorScheme.surface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.AudioFile,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.clone_selected_file_label),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = meta.displayName,
+              style = MaterialTheme.typography.titleSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            val infoParts = buildList {
+              meta.durationMs?.takeIf { it > 0L }?.let { add(formatDurationMs(it)) }
+              meta.sizeBytes?.takeIf { it > 0L }?.let { add(formatFileSize(it)) }
+            }
+            if (infoParts.isNotEmpty()) {
+              Text(
+                text = infoParts.joinToString(" · "),
+                style = NexoMonoTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }
 
-        // Saved cloned voices list
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-          text = stringResource(R.string.clone_saved_voices_title),
-          style = MaterialTheme.typography.titleMedium,
+        OutlinedTextField(
+          value = voiceName,
+          onValueChange = onVoiceNameChange,
+          label = { Text(stringResource(R.string.clone_name_label)) },
+          placeholder = { Text(stringResource(R.string.clone_name_hint)) },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("clone_name_input"),
         )
 
-        if (state.clonedVoices.isEmpty()) {
+        Text(
+          text = stringResource(R.string.clone_gender_label),
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          NexoFilterPill(
+            label = stringResource(R.string.picker_filter_female),
+            selected = selectedGender == "Nữ",
+            onClick = { onSelectGender("Nữ") },
+          )
+          NexoFilterPill(
+            label = stringResource(R.string.picker_filter_male),
+            selected = selectedGender == "Nam",
+            onClick = { onSelectGender("Nam") },
+          )
+          NexoFilterPill(
+            label = stringResource(R.string.clone_gender_neutral),
+            selected = selectedGender == "Trung tính",
+            onClick = { onSelectGender("Trung tính") },
+          )
+        }
+
+        Text(
+          text = stringResource(R.string.clone_engine_label),
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          CloneEngineOptionCard(
+            title = stringResource(R.string.clone_engine_nano_title),
+            description = stringResource(R.string.clone_engine_nano_desc),
+            recommendedBadge = stringResource(R.string.clone_engine_recommended_badge),
+            isInstalled = nanoInstalled,
+            isSelected = selectedEngineModelId == MODEL_ID_VIENEU_NANO,
+            onClick = { onSelectEngine(MODEL_ID_VIENEU_NANO) },
+            testTag = "clone_engine_nano_card",
+          )
+          CloneEngineOptionCard(
+            title = stringResource(R.string.clone_engine_turbo_title),
+            description = stringResource(R.string.clone_engine_turbo_desc),
+            recommendedBadge = null,
+            isInstalled = turboInstalled,
+            isSelected = selectedEngineModelId == MODEL_ID_VIENEU_TURBO_ONNX,
+            onClick = { onSelectEngine(MODEL_ID_VIENEU_TURBO_ONNX) },
+            testTag = "clone_engine_turbo_card",
+          )
+        }
+
+        if (selectedEngineModelId == MODEL_ID_VIENEU_TURBO_ONNX) {
           Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Text(
-              text = stringResource(R.string.clone_empty_list),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(16.dp),
-            )
-          }
-        } else {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            state.clonedVoices.forEach { voice ->
-              val isSelected = voice.id == state.selectedVoice.id
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                  width = if (isSelected) 1.5.dp else 1.dp,
-                  color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                ),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clickable { viewModel.onSelectVoice(voice) },
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                  NexoVoiceAvatar(
-                    name = voice.name,
-                    isOnline = false,
-                    isCloned = true,
-                    size = 42.dp,
-                  )
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = voice.name,
-                      style = MaterialTheme.typography.titleSmall,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                      text = "${voice.languageLabel} · ${voice.gender} · ${voice.styleTag}",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                  if (isSelected) {
-                    Icon(
-                      imageVector = Icons.Filled.CheckCircle,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(20.dp),
-                    )
-                  }
-                  IconButton(onClick = { viewModel.deleteClonedVoice(voice) }) {
-                    Icon(
-                      imageVector = Icons.Outlined.DeleteOutline,
-                      contentDescription = stringResource(R.string.action_delete),
-                      tint = MaterialTheme.colorScheme.error,
-                    )
-                  }
-                }
-              }
+            Row(
+              modifier = Modifier.padding(12.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = stringResource(R.string.clone_turbo_accent_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
             }
           }
         }
-        Spacer(Modifier.height(12.dp))
+
+        VieNeuDialectSelector(
+          selected = selectedDialect,
+          onSelect = onSelectDialect,
+        )
+
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { onToggleDenoise(!enableDenoise) }
+            .padding(vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.clone_denoise_label),
+              style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+              text = stringResource(R.string.clone_denoise_hint),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = enableDenoise,
+            onCheckedChange = onToggleDenoise,
+            modifier = Modifier.testTag("clone_denoise_switch"),
+          )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedButton(
+            onClick = onClearSelection,
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) {
+            Text(stringResource(R.string.action_cancel))
+          }
+          Button(
+            onClick = { onCreateClone(meta) },
+            enabled = voiceName.isNotBlank() && !isEnrollingVoice,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("clone_create_cta"),
+          ) {
+            Text(stringResource(R.string.clone_create_cta))
+          }
+        }
       }
+    }
+  }
+}
+
+@Composable
+private fun CloneEngineOptionCard(
+  title: String,
+  description: String,
+  recommendedBadge: String?,
+  isInstalled: Boolean,
+  isSelected: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = if (isSelected) {
+      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerLow
+    },
+    border = BorderStroke(
+      width = if (isSelected) 1.5.dp else 1.dp,
+      color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+    ),
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .clickable(onClick = onClick)
+      .testTag(testTag),
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.weight(1f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (recommendedBadge != null) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+          ) {
+            Text(
+              text = recommendedBadge,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+          }
+        }
+        Text(
+          text = stringResource(if (isInstalled) R.string.clone_engine_ready else R.string.clone_engine_missing),
+          style = MaterialTheme.typography.labelSmall,
+          color = if (isInstalled) LocalNexoColors.current.success else MaterialTheme.colorScheme.error,
+        )
+      }
+      Text(
+        text = description,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }

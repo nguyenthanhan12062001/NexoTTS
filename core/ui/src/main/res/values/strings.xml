@@ -99,6 +99,7 @@
     <string name="clone_engine_recommended_badge">Preserves prosody</string>
     <string name="clone_engine_ready">Ready</string>
     <string name="clone_engine_missing">Not installed</string>
+    <string name="clone_turbo_accent_warning">Turbo ONNX preserves voice timbre, not full regional prosody. Pick the speaker\'s regional dialect below, or install VieNeu v3 Nano for the most accurate accent.</string>
     <string name="clone_ref_text_label">Sample transcript (optional)</string>
     <string name="clone_ref_text_hint">Exact words spoken in the sample (saved as metadata / GGUF JSON reference)</string>
     <string name="dialect_label">Vietnamese regional accent (IPA)</string>
@@ -116,6 +117,7 @@
     <string name="picker_filter_female">Female</string>
     <string name="picker_filter_male">Male</string>
     <string name="picker_filter_favorites">Favorites</string>
+    <string name="picker_filter_cloned">Cloned</string>
     <string name="picker_status_installed">Ready</string>
     <string name="picker_status_missing">Model required</string>
     <string name="picker_status_unconfigured">Key required</string>
@@ -322,6 +324,9 @@
     <string name="reader_empty_body">Import an EPUB, PDF, or TXT file, or read the draft from Studio.</string>
     <string name="reader_open_full">Open Reader</string>
 
+    <string name="studio_clone_pill">Clone</string>
+    <string name="studio_clone_active_tuning">Clone tuning: %1$s</string>
+    <string name="studio_clone_manage_cta">Open Voice Clone</string>
     <string name="title_voice_cloning">Voice Cloning</string>
     <string name="clone_hero_title">Create a voice clone</string>
     <string name="clone_hero_desc">Select a clean voice sample from your device to create a custom offline voice.</string>
@@ -329,6 +334,28 @@
     <string name="clone_create_cta">Create cloned voice</string>
     <string name="clone_selected_file_label">Selected sample</string>
     <string name="clone_saved_voices_title">Cloned voices</string>
+    <string name="clone_tab_voices">My Clones (%1$d)</string>
+    <string name="clone_tab_create">Create New</string>
+    <string name="clone_tuning_title">Voice Tuning &amp; Prosody</string>
+    <string name="clone_tuning_saved_hint">Saved per voice</string>
+    <string name="clone_preset_label">Tuning preset</string>
+    <string name="clone_preset_original">Original prosody</string>
+    <string name="clone_preset_balanced">Balanced</string>
+    <string name="clone_preset_clear">Clear &amp; stable</string>
+    <string name="clone_preset_custom">Custom</string>
+    <string name="clone_preset_original_desc">Stays closest to the speaker\'s natural intonation, pacing, and accent from the sample audio.</string>
+    <string name="clone_preset_balanced_desc">Smooths slight roughness while keeping the speaker\'s voice character natural.</string>
+    <string name="clone_preset_clear_desc">Prioritizes crisp, even pronunciation with lower variation for long reading.</string>
+    <string name="clone_preset_custom_desc">Custom parameters saved exclusively for this cloned voice.</string>
+    <string name="clone_prosody_note_nano">VieNeu v3 Nano extracts intonation directly from your reference audio without copying any built-in voice preset.</string>
+    <string name="clone_prosody_note_turbo">Turbo ONNX preserves voice timbre, not full reference prosody. Use IPA regional accent below and lower expressiveness for steadier tone.</string>
+    <string name="clone_test_title">Live voice test</string>
+    <string name="clone_test_default_sample">Xin chào, hôm nay trời khá đẹp, chúng ta cùng kiểm tra ngữ điệu và chất giọng tự nhiên nhé.</string>
+    <string name="clone_test_play_cta">Test voice</string>
+    <string name="clone_test_stop_cta">Stop</string>
+    <string name="clone_use_in_studio_cta">Use in Studio</string>
+    <string name="clone_engine_badge_nano">Nano 24kHz</string>
+    <string name="clone_engine_badge_turbo">Turbo 48kHz</string>
 
     <string name="title_now_playing">Now Playing</string>
     <string name="cd_close_player">Close mini-player</string>

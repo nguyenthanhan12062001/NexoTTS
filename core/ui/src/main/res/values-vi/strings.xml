@@ -99,6 +99,7 @@
     <string name="clone_engine_recommended_badge">Giữ ngữ điệu tốt</string>
     <string name="clone_engine_ready">Sẵn sàng</string>
     <string name="clone_engine_missing">Chưa cài</string>
+    <string name="clone_turbo_accent_warning">Turbo ONNX chủ yếu giữ âm sắc, không có bộ mã hóa ngữ điệu như Nano. Hãy chọn đúng chất giọng vùng miền bên dưới hoặc cài VieNeu v3 Nano để giữ sát giọng vùng miền nhất.</string>
     <string name="clone_ref_text_label">Nội dung mẫu thu (tùy chọn)</string>
     <string name="clone_ref_text_hint">Câu chữ nói trong đoạn mẫu (lưu metadata / tương thích GGUF JSON)</string>
     <string name="dialect_label">Chất giọng vùng miền (IPA)</string>
@@ -116,6 +117,7 @@
     <string name="picker_filter_female">Nữ</string>
     <string name="picker_filter_male">Nam</string>
     <string name="picker_filter_favorites">Yêu thích</string>
+    <string name="picker_filter_cloned">Giọng clone</string>
     <string name="picker_status_installed">Sẵn sàng</string>
     <string name="picker_status_missing">Cần tải model</string>
     <string name="picker_status_unconfigured">Cần cấu hình</string>
@@ -322,6 +324,9 @@
     <string name="reader_empty_body">Nhập tệp EPUB, PDF, TXT hoặc chuyển văn bản đang soạn từ Studio sang để đọc.</string>
     <string name="reader_open_full">Mở trình đọc</string>
 
+    <string name="studio_clone_pill">Clone</string>
+    <string name="studio_clone_active_tuning">Cấu hình giọng clone: %1$s</string>
+    <string name="studio_clone_manage_cta">Mở không gian Voice Clone</string>
     <string name="title_voice_cloning">Voice Cloning</string>
     <string name="clone_hero_title">Tạo bản sao giọng nói</string>
     <string name="clone_hero_desc">Chọn một tệp âm thanh mẫu rõ nét trên thiết bị để trích xuất đặc trưng giọng nói.</string>
@@ -329,6 +334,28 @@
     <string name="clone_create_cta">Tạo giọng nhân bản</string>
     <string name="clone_selected_file_label">Tệp mẫu đã chọn</string>
     <string name="clone_saved_voices_title">Giọng nhân bản đã lưu</string>
+    <string name="clone_tab_voices">Giọng đã clone (%1$d)</string>
+    <string name="clone_tab_create">Tạo giọng mới</string>
+    <string name="clone_tuning_title">Tinh chỉnh giọng &amp; ngữ điệu</string>
+    <string name="clone_tuning_saved_hint">Lưu riêng theo giọng</string>
+    <string name="clone_preset_label">Chế độ tinh chỉnh</string>
+    <string name="clone_preset_original">Bám sát ngữ điệu gốc</string>
+    <string name="clone_preset_balanced">Cân bằng tự nhiên</string>
+    <string name="clone_preset_clear">Rõ ràng, ổn định</string>
+    <string name="clone_preset_custom">Tùy chỉnh</string>
+    <string name="clone_preset_original_desc">Giữ sát nhất ngữ điệu, nhịp nghỉ và chất giọng của bản thu mẫu gốc.</string>
+    <string name="clone_preset_balanced_desc">Làm mượt nhẹ các đoạn gắt nhưng vẫn giữ sắc thái tự nhiên của giọng gốc.</string>
+    <string name="clone_preset_clear_desc">Ưu tiên phát âm rõ chữ, ổn định và ít biến thiên khi đọc văn bản dài.</string>
+    <string name="clone_preset_custom_desc">Thông số tự tinh chỉnh, được lưu riêng cho giọng clone này.</string>
+    <string name="clone_prosody_note_nano">VieNeu v3 Nano trích xuất ngữ điệu trực tiếp từ bản thu mẫu gốc, không bị áp theo bất kỳ preset giọng có sẵn nào.</string>
+    <string name="clone_prosody_note_turbo">Turbo ONNX giữ âm sắc nhưng không sao chép toàn bộ ngữ điệu mẫu. Hãy chọn chất giọng vùng miền bên dưới và giảm độ biến thiên để giọng ổn định hơn.</string>
+    <string name="clone_test_title">Nghe thử trực tiếp</string>
+    <string name="clone_test_default_sample">Xin chào, hôm nay trời khá đẹp, chúng ta cùng kiểm tra ngữ điệu và chất giọng tự nhiên nhé.</string>
+    <string name="clone_test_play_cta">Nghe thử</string>
+    <string name="clone_test_stop_cta">Dừng</string>
+    <string name="clone_use_in_studio_cta">Dùng ở Studio</string>
+    <string name="clone_engine_badge_nano">Nano 24kHz</string>
+    <string name="clone_engine_badge_turbo">Turbo 48kHz</string>
 
     <string name="title_now_playing">Đang phát</string>
     <string name="cd_close_player">Đóng trình phát thu gọn</string>
