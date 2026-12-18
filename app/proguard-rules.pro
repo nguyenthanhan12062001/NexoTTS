@@ -34,17 +34,31 @@
 }
 -keep class com.nexo.tts.core.model.** { *; }
 -keep class com.nexo.tts.core.nativetts.**$$serializer { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class com.nexo.tts.core.nativetts.** { *; }
 -keep class com.nexo.tts.core.data.**$$serializer { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class com.nexo.tts.core.data.** { *; }
 -keep class com.example.Route* { *; }
 -keep class com.example.Route*$$serializer { *; }
 
 # ----------------------------------------------------------------------------
-# 3. Android Components & WorkManager
+# 3. Android Components, Room & WorkManager (R8 Full Mode)
 # ----------------------------------------------------------------------------
 -keep class com.example.NexoTtsApplication { *; }
 -keep class com.example.MainActivity { *; }
 -keep class com.example.service.NexoSystemTtsService { *; }
 -keep class com.example.service.NexoPlaybackService { *; }
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class * extends androidx.room.migration.AutoMigrationSpec {
+    public <init>();
+}
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.WorkDatabase_AutoMigration_* { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

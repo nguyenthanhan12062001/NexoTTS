@@ -5,6 +5,8 @@
 }
 -keep class com.nexo.tts.core.nativetts.NativeProbePayload* { *; }
 -keep class com.nexo.tts.core.nativetts.ClonedVoiceRecord* { *; }
--keep class com.nexo.tts.core.nativetts.TurboClonedVoiceRecord* { *; }
+-keep class com.nexo.tts.core.nativetts.ClonedTurboVoiceRecord* { *; }
+-keep @kotlinx.serialization.Serializable class com.nexo.tts.core.nativetts.** { *; }
+-keep class com.nexo.tts.core.nativetts.**$$serializer { *; }
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
