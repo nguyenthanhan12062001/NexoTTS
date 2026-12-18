@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -294,6 +296,8 @@ fun NexoMiniPlayer(
   onTogglePlayPause: () -> Unit,
   onOpenFullPlayer: () -> Unit,
   onDismissPlayer: () -> Unit,
+  onPrevious: (() -> Unit)? = null,
+  onNext: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val openDesc = stringResource(R.string.cd_open_player)
@@ -316,7 +320,7 @@ fun NexoMiniPlayer(
           .semantics { contentDescription = openDesc }
           .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         NexoVoiceAvatar(
           name = playback.title.ifBlank { "Nexo" },
@@ -335,6 +339,13 @@ fun NexoMiniPlayer(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f, fill = false),
             )
+            if (playback.queueSize > 1) {
+              Text(
+                text = stringResource(R.string.library_queue_badge, playback.queueIndex + 1, playback.queueSize),
+                style = NexoMonoTextStyle,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
           }
           val timeInfo = if (playback.durationMs > 0L) {
             "${formatDurationMs(playback.positionMs)} / ${formatDurationMs(playback.durationMs)}"
@@ -355,6 +366,18 @@ fun NexoMiniPlayer(
             )
           }
         }
+        if (playback.queueSize > 1 && onPrevious != null) {
+          IconButton(
+            onClick = onPrevious,
+            enabled = playback.hasPrevious,
+            modifier = Modifier.testTag("mini_player_prev"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.SkipPrevious,
+              contentDescription = stringResource(R.string.cd_previous_track),
+            )
+          }
+        }
         Surface(
           shape = CircleShape,
           color = MaterialTheme.colorScheme.primary,
@@ -371,6 +394,18 @@ fun NexoMiniPlayer(
               imageVector = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
               contentDescription = stringResource(if (playback.isPlaying) R.string.action_pause else R.string.action_play),
               modifier = Modifier.size(22.dp),
+            )
+          }
+        }
+        if (playback.queueSize > 1 && onNext != null) {
+          IconButton(
+            onClick = onNext,
+            enabled = playback.hasNext,
+            modifier = Modifier.testTag("mini_player_next"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.SkipNext,
+              contentDescription = stringResource(R.string.cd_next_track),
             )
           }
         }

@@ -16,26 +16,34 @@ import com.nexo.tts.core.data.UserSettings
 import com.nexo.tts.core.model.AudioLibraryItem
 import com.nexo.tts.core.model.CloneTuningPreset
 import com.nexo.tts.core.model.ClonedVoiceTuning
+import com.nexo.tts.core.model.DialogueScriptParser
 import com.nexo.tts.core.model.DocumentSession
 import com.nexo.tts.core.model.DocumentSourceType
 import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.OnlineProviderType
+import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.SleepTimerState
+import com.nexo.tts.core.model.SrtFormatter
+import com.nexo.tts.core.model.SubtitleCue
 import com.nexo.tts.core.model.SynthesisState
 import com.nexo.tts.core.model.TokenEstimate
 import com.nexo.tts.core.model.TokenEstimator
 import com.nexo.tts.core.model.TtsSynthesisParams
 import com.nexo.tts.core.model.VieNeuDialect
 import com.nexo.tts.core.model.VoiceProfile
+import com.nexo.tts.core.nativetts.AudioSampleQualityReport
 import com.nexo.tts.core.nativetts.AudioStreamPlayer
+import com.nexo.tts.core.nativetts.DialogueSynthesisTurn
 import com.nexo.tts.core.nativetts.NativeInferenceExecutor
 import com.nexo.tts.core.nativetts.PlaybackUiState
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,12 +68,17 @@ data class StudioUiState(
   val favoriteVoiceIds: Set<String> = emptySet(),
   val cloningSamples: List<File> = emptyList(),
   val isEnrollingVoice: Boolean = false,
+  val sampleQualityReport: AudioSampleQualityReport? = null,
+  val isAnalyzingSample: Boolean = false,
   val lastGeneratedSavedToLibrary: Boolean = true,
+  val hasLastSubtitles: Boolean = false,
   val snackbarMessage: String? = null,
   val activePronunciationRulesCount: Int = 0,
   val documentSession: DocumentSession? = null,
+  val savedDocuments: List<DocumentSession> = emptyList(),
   val isExtractingDocument: Boolean = false,
   val isReadingDocument: Boolean = false,
+  val audiobookExportProgress: Pair<Int, Int>? = null,
   val sleepTimer: SleepTimerState = SleepTimerState(),
 )
 
@@ -87,19 +100,26 @@ class StudioViewModel(
   private val textFlow = MutableStateFlow("")
   private val synthesisFlow = MutableStateFlow<SynthesisState>(SynthesisState.Ready)
   private val savedFlagFlow = MutableStateFlow(true)
+  private val hasLastSubtitlesFlow = MutableStateFlow(false)
   private val cloningSamplesFlow = MutableStateFlow(modelRepository.listVoiceCloningSamples())
   private val clonedVoicesFlow = MutableStateFlow(modelRepository.listClonedVoices())
   private val isEnrollingVoiceFlow = MutableStateFlow(false)
+  private val sampleQualityFlow = MutableStateFlow<AudioSampleQualityReport?>(null)
+  private val isAnalyzingSampleFlow = MutableStateFlow(false)
   private val snackbarFlow = MutableStateFlow<String?>(null)
   private val isExtractingDocFlow = MutableStateFlow(false)
   private val isReadingDocFlow = MutableStateFlow(false)
+  private val audiobookExportProgressFlow = MutableStateFlow<Pair<Int, Int>?>(null)
   private val sleepTimerFlow = MutableStateFlow(SleepTimerState())
 
   private var draftLoaded = false
   private var activeJob: Job? = null
   private var readerJob: Job? = null
+  private var audiobookJob: Job? = null
+  private var qualityJob: Job? = null
   private var sleepTimerJob: Job? = null
   private var latestSettings = UserSettings()
+  private var lastSubtitleCues: List<SubtitleCue> = emptyList()
 
   private val primaryStateFlow = combine(
     textFlow,
@@ -109,6 +129,14 @@ class StudioViewModel(
     audioPlayer.state,
   ) { text, settings, models, synth, playback ->
     PrimaryFlows(text, settings, models, synth, playback)
+  }
+
+  private val cloningMetaFlow = combine(
+    sampleQualityFlow,
+    isAnalyzingSampleFlow,
+    hasLastSubtitlesFlow,
+  ) { report, analyzing, hasSrt ->
+    Triple(report, analyzing, hasSrt)
   }
 
   private val cloningUiFlow = combine(
@@ -121,16 +149,29 @@ class StudioViewModel(
     CloningFlows(clonedVoices, samples, enrolling, savedFlag, snackbar)
   }
 
+  private val readerExtraFlow = combine(
+    documentSessionRepository.documents,
+    audiobookExportProgressFlow,
+  ) { docs, exportProg ->
+    docs to exportProg
+  }
+
   private val readerUiFlow = combine(
     documentSessionRepository.session,
     isExtractingDocFlow,
     isReadingDocFlow,
     sleepTimerFlow,
-  ) { session, extracting, reading, timer ->
-    ReaderFlows(session, extracting, reading, timer)
+    readerExtraFlow,
+  ) { session, extracting, reading, timer, extra ->
+    ReaderFlows(session, extra.first, extracting, reading, extra.second, timer)
   }
 
-  val uiState: StateFlow<StudioUiState> = combine(primaryStateFlow, cloningUiFlow, readerUiFlow) { primary, clone, reader ->
+  val uiState: StateFlow<StudioUiState> = combine(
+    primaryStateFlow,
+    cloningUiFlow,
+    cloningMetaFlow,
+    readerUiFlow,
+  ) { primary, clone, meta, reader ->
     val settings = primary.settings
     latestSettings = settings
     if (!draftLoaded && settings.autoSaveDraft && settings.draftText.isNotBlank() && primary.text.isEmpty()) {
@@ -169,12 +210,17 @@ class StudioViewModel(
       favoriteVoiceIds = settings.favoriteVoiceIds,
       cloningSamples = clone.samples,
       isEnrollingVoice = clone.enrolling,
+      sampleQualityReport = meta.first,
+      isAnalyzingSample = meta.second,
       lastGeneratedSavedToLibrary = clone.savedFlag,
+      hasLastSubtitles = meta.third,
       snackbarMessage = clone.snackbar,
       activePronunciationRulesCount = settings.pronunciationRules.count { it.isEnabled },
       documentSession = reader.session,
+      savedDocuments = reader.savedDocuments,
       isExtractingDocument = reader.extracting,
       isReadingDocument = reader.reading,
+      audiobookExportProgress = reader.audiobookExportProgress,
       sleepTimer = reader.timer,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StudioUiState())
@@ -280,6 +326,26 @@ class StudioViewModel(
     clonedVoicesFlow.value = modelRepository.listClonedVoices()
   }
 
+  fun analyzeSampleQuality(uri: Uri, trimStartSec: Float = 0f, trimEndSec: Float = 0f) {
+    qualityJob?.cancel()
+    qualityJob = viewModelScope.launch {
+      isAnalyzingSampleFlow.value = true
+      try {
+        sampleQualityFlow.value = runCatching {
+          inferenceExecutor.analyzeAudioSampleQuality(uri, trimStartSec, trimEndSec)
+        }.getOrNull()
+      } finally {
+        isAnalyzingSampleFlow.value = false
+      }
+    }
+  }
+
+  fun clearSampleQualityReport() {
+    qualityJob?.cancel()
+    sampleQualityFlow.value = null
+    isAnalyzingSampleFlow.value = false
+  }
+
   fun enrollClonedVoice(
     voiceName: String,
     gender: String,
@@ -292,6 +358,7 @@ class StudioViewModel(
     refText: String = "",
     trimStartSec: Float = 0f,
     trimEndSec: Float = 0f,
+    extraAudioUris: List<Uri> = emptyList(),
   ) {
     val cleanName = voiceName.trim()
     if (cleanName.isEmpty()) return
@@ -342,6 +409,7 @@ class StudioViewModel(
             tuning = initialTuning,
             trimStartSec = trimStartSec,
             trimEndSec = trimEndSec,
+            extraAudioUris = extraAudioUris,
           )
           Triple("clone_turbo_${record.id}", "clone_turbo:${record.id}", record.name)
         } else {
@@ -356,6 +424,7 @@ class StudioViewModel(
             tuning = initialTuning,
             trimStartSec = trimStartSec,
             trimEndSec = trimEndSec,
+            extraAudioUris = extraAudioUris,
           )
           Triple("clone_${record.id}", "clone:${record.id}", record.name)
         }
@@ -390,6 +459,28 @@ class StudioViewModel(
       } finally {
         isEnrollingVoiceFlow.value = false
       }
+    }
+  }
+
+  fun suggestedClonedVoiceExportFileName(voice: VoiceProfile): String =
+    modelRepository.suggestedClonedVoiceExportFileName(voice.id, voice.name)
+
+  fun exportClonedVoice(voice: VoiceProfile, destUri: Uri, exportedTemplate: String) {
+    viewModelScope.launch {
+      modelRepository.exportClonedVoiceToUri(voice.id, destUri)
+        .onSuccess { snackbarFlow.value = String.format(exportedTemplate, voice.name) }
+        .onFailure { err -> snackbarFlow.value = err.message ?: "Không thể sao lưu giọng clone." }
+    }
+  }
+
+  fun importClonedVoice(srcUri: Uri, importedTemplate: String) {
+    viewModelScope.launch {
+      modelRepository.importClonedVoiceFromUri(srcUri)
+        .onSuccess { (name, _) ->
+          clonedVoicesFlow.value = modelRepository.listClonedVoices()
+          snackbarFlow.value = String.format(importedTemplate, name)
+        }
+        .onFailure { err -> snackbarFlow.value = err.message ?: "Không thể nhập tệp giọng clone." }
     }
   }
 
@@ -524,6 +615,95 @@ class StudioViewModel(
     startDocumentReading(finishedMessage)
   }
 
+  fun selectSavedDocument(documentId: String) {
+    stopDocumentReading()
+    viewModelScope.launch {
+      documentSessionRepository.selectDocument(documentId)
+    }
+  }
+
+  fun deleteSavedDocument(documentId: String) {
+    if (uiState.value.documentSession?.id == documentId) {
+      stopDocumentReading()
+    }
+    viewModelScope.launch {
+      documentSessionRepository.deleteDocument(documentId)
+    }
+  }
+
+  fun toggleCurrentBookmark() {
+    val session = uiState.value.documentSession ?: return
+    viewModelScope.launch {
+      val added = documentSessionRepository.toggleBookmark(session.clampedChunkIndex)
+      snackbarFlow.value = if (added) {
+        "Đã đánh dấu đoạn ${session.clampedChunkIndex + 1}"
+      } else {
+        "Đã bỏ đánh dấu đoạn ${session.clampedChunkIndex + 1}"
+      }
+    }
+  }
+
+  fun jumpToDocumentChunk(index: Int, finishedMessage: String) {
+    val session = uiState.value.documentSession ?: return
+    val clamped = index.coerceIn(0, session.chunks.lastIndex)
+    val wasReading = isReadingDocFlow.value
+    stopDocumentReading()
+    viewModelScope.launch {
+      documentSessionRepository.updateChunkIndex(clamped)
+      if (wasReading) {
+        startDocumentReading(finishedMessage)
+      }
+    }
+  }
+
+  private suspend fun synthesizeSingleReaderChunk(
+    chunkText: String,
+    outFile: File,
+    voice: VoiceProfile,
+    params: TtsSynthesisParams,
+    rules: List<PronunciationRule>,
+  ): File {
+    if (voice.isOnline) {
+      val provider = if (voice.id.contains("gcloud")) {
+        OnlineProviderType.GOOGLE_CLOUD
+      } else {
+        OnlineProviderType.OPENAI
+      }
+      val cfg = latestSettings.onlineConfigs[provider]
+        ?: error("Missing API key for ${provider.displayName}.")
+      if (cfg.apiKey.isBlank()) error("Missing API key for ${provider.displayName}.")
+      val applied = PronunciationRuleApplier.apply(chunkText, rules)
+      onlineTtsRepository.synthesizeToAudioFile(
+        text = applied,
+        voice = voice,
+        speed = params.speed,
+        config = cfg,
+        outputFile = outFile,
+      ).getOrThrow()
+    } else {
+      val modelSpec = ModelCatalog.findModel(voice.modelId)?.takeIf { it.isAvailable }
+        ?: error("Offline model '${voice.modelId}' is not installed.")
+      modelRepository.ensureEngineDependencies(voice.modelId)
+      val paths = modelRepository.resolvePaths(voice.modelId)
+        ?: error("Offline model '${voice.modelId}' is not installed.")
+      val clampedParams = params.copy(
+        speakerId = params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+        voicePresetKey = voice.presetKey ?: params.voicePresetKey,
+      )
+      inferenceExecutor.synthesizeToWav(
+        text = chunkText,
+        model = modelSpec,
+        paths = paths,
+        params = clampedParams,
+        backendPreference = latestSettings.accelerationBackend,
+        outputWavFile = outFile,
+        streamToSpeaker = false,
+        pronunciationRules = rules,
+      )
+    }
+    return outFile
+  }
+
   private fun startDocumentReading(finishedMessage: String) {
     val state = uiState.value
     val session = state.documentSession ?: return
@@ -534,6 +714,7 @@ class StudioViewModel(
     readerJob = viewModelScope.launch {
       isReadingDocFlow.value = true
       onReaderPlaybackActiveChanged(true)
+      var prefetchedJob: Deferred<Result<File>>? = null
       try {
         val voice = state.selectedVoice
         val rules = latestSettings.pronunciationRules
@@ -541,63 +722,44 @@ class StudioViewModel(
 
         while (isActive && idx in session.chunks.indices) {
           documentSessionRepository.updateChunkIndex(idx)
-          val chunkText = session.chunks[idx]
-          val outFile = File(cacheDir, "reader_chunk_${idx % 2}.wav")
-
-          if (voice.isOnline) {
-            val provider = if (voice.id.contains("gcloud")) {
-              OnlineProviderType.GOOGLE_CLOUD
-            } else {
-              OnlineProviderType.OPENAI
-            }
-            val cfg = latestSettings.onlineConfigs[provider]
-            if (cfg == null || cfg.apiKey.isBlank()) {
-              snackbarFlow.value = "Missing API key for ${provider.displayName}."
-              break
-            }
-            val applied = PronunciationRuleApplier.apply(chunkText, rules)
-            onlineTtsRepository.synthesizeToAudioFile(
-              text = applied,
-              voice = voice,
-              speed = state.params.speed,
-              config = cfg,
-              outputFile = outFile,
-            ).getOrThrow()
+          val currentParams = latestSettings.synthesisParams
+          val curFile = if (prefetchedJob != null) {
+            val ready = prefetchedJob.await().getOrThrow()
+            prefetchedJob = null
+            ready
           } else {
-            val modelSpec = ModelCatalog.findModel(voice.modelId)?.takeIf { it.isAvailable }
-            if (modelSpec == null) {
-              snackbarFlow.value = "Offline model '${voice.modelId}' is not installed."
-              break
-            }
-            modelRepository.ensureEngineDependencies(voice.modelId)
-            val paths = modelRepository.resolvePaths(voice.modelId)
-            if (paths == null) {
-              snackbarFlow.value = "Offline model '${voice.modelId}' is not installed."
-              break
-            }
-            val clampedParams = state.params.copy(
-              speakerId = state.params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
-              voicePresetKey = voice.presetKey ?: state.params.voicePresetKey,
-            )
-            inferenceExecutor.synthesizeToWav(
-              text = chunkText,
-              model = modelSpec,
-              paths = paths,
-              params = clampedParams,
-              backendPreference = latestSettings.accelerationBackend,
-              outputWavFile = outFile,
-              streamToSpeaker = false,
-              pronunciationRules = rules,
-            )
+            val outFile = File(cacheDir, "reader_chunk_${idx % 3}.wav")
+            synthesizeSingleReaderChunk(session.chunks[idx], outFile, voice, currentParams, rules)
           }
 
           if (!isActive) break
+
+          // Prefetch next chunk in background while the current chunk plays for gapless reading
+          if (idx + 1 in session.chunks.indices) {
+            val nextIdx = idx + 1
+            val nextFile = File(cacheDir, "reader_chunk_${nextIdx % 3}.wav")
+            prefetchedJob = async {
+              runCatching {
+                synthesizeSingleReaderChunk(
+                  chunkText = session.chunks[nextIdx],
+                  outFile = nextFile,
+                  voice = voice,
+                  params = latestSettings.synthesisParams,
+                  rules = rules,
+                )
+              }
+            }
+          }
+
           val completedNaturally = audioPlayer.playFileAndWait(
-            filePath = outFile.absolutePath,
+            filePath = curFile.absolutePath,
             title = "${session.title} (${idx + 1}/${session.totalChunks})",
             subtitle = voice.name,
           )
-          if (!completedNaturally || !isActive) break
+          if (!completedNaturally || !isActive) {
+            prefetchedJob?.cancel()
+            break
+          }
 
           if (idx < session.chunks.lastIndex) {
             idx++
@@ -609,15 +771,111 @@ class StudioViewModel(
           }
         }
       } catch (t: Throwable) {
+        prefetchedJob?.cancel()
         if (t is CancellationException) throw t
         if (t !is InterruptedException) {
           snackbarFlow.value = t.message ?: "Document playback failed."
         }
       } finally {
+        prefetchedJob?.cancel()
         isReadingDocFlow.value = false
         onReaderPlaybackActiveChanged(false)
       }
     }
+  }
+
+  fun exportDocumentAsAudiobook(savedNoticeTemplate: String) {
+    val state = uiState.value
+    val session = state.documentSession ?: return
+    val voice = state.selectedVoice
+    if (voice.isOnline) {
+      snackbarFlow.value = "Xuất sách nói chỉ hỗ trợ giọng Offline."
+      return
+    }
+    if (session.chunks.isEmpty()) return
+
+    stopDocumentReading()
+    activeJob?.cancel()
+    audiobookJob?.cancel()
+    audiobookJob = viewModelScope.launch {
+      audiobookExportProgressFlow.value = 0 to session.chunks.size
+      onReaderPlaybackActiveChanged(true)
+      try {
+        val modelSpec = ModelCatalog.findModel(voice.modelId)?.takeIf { it.isAvailable }
+          ?: error("Mô hình offline '${voice.modelId}' chưa được cài đặt.")
+        modelRepository.ensureEngineDependencies(voice.modelId)
+        val paths = modelRepository.resolvePaths(voice.modelId)
+          ?: error("Mô hình offline '${voice.modelId}' chưa được cài đặt.")
+        val baseParams = state.params.copy(
+          speakerId = state.params.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+          voicePresetKey = voice.presetKey ?: state.params.voicePresetKey,
+        )
+        val turns = session.chunks.map { chunkText ->
+          DialogueSynthesisTurn(
+            speakerLabel = session.title,
+            text = chunkText,
+            model = modelSpec,
+            paths = paths,
+            params = baseParams,
+          )
+        }
+        val id = UUID.randomUUID().toString().take(8)
+        val destWav = libraryRepository.allocateOutputFile(id)
+        val output = inferenceExecutor.synthesizeMultiSpeakerScript(
+          turns = turns,
+          backendPreference = latestSettings.accelerationBackend,
+          outputWavFile = destWav,
+          interTurnPauseMs = baseParams.pauseMs.coerceIn(120, 900),
+          normalizeLoudness = baseParams.normalizeLoudness,
+          pronunciationRules = latestSettings.pronunciationRules,
+          onProgress = { prog ->
+            audiobookExportProgressFlow.value = prog.completedChunks to prog.totalChunks
+          },
+        )
+        val srtPath = if (output.subtitleCues.isNotEmpty()) {
+          val srtFile = libraryRepository.allocateSrtFile(id)
+          srtFile.writeText(SrtFormatter.format(output.subtitleCues), Charsets.UTF_8)
+          srtFile.absolutePath
+        } else {
+          null
+        }
+        val item = AudioLibraryItem(
+          id = id,
+          title = "[Sách nói] ${session.title}",
+          filePath = destWav.absolutePath,
+          durationMs = output.durationMs,
+          sizeBytes = destWav.length(),
+          createdAtEpochMs = System.currentTimeMillis(),
+          voiceName = voice.name,
+          languageLabel = voice.languageLabel,
+          isOnline = false,
+          engine = voice.engine,
+          tokensUsed = output.tokensProcessed,
+          srtFilePath = srtPath,
+        )
+        libraryRepository.addItem(item)
+        snackbarFlow.value = String.format(savedNoticeTemplate, session.title)
+        if (latestSettings.completionSoundEnabled) {
+          onSpeechGenerationCompleted(session.title, output.durationMs)
+        }
+      } catch (t: Throwable) {
+        if (t is CancellationException) throw t
+        if (t !is InterruptedException) {
+          snackbarFlow.value = t.message ?: "Không thể xuất sách nói."
+        }
+      } finally {
+        audiobookExportProgressFlow.value = null
+        onReaderPlaybackActiveChanged(false)
+      }
+    }
+  }
+
+  fun cancelAudiobookExport() {
+    inferenceExecutor.cancelCurrent()
+    audiobookJob?.cancel()
+    audiobookJob = null
+    audiobookExportProgressFlow.value = null
+    onReaderPlaybackActiveChanged(false)
   }
 
   fun stopDocumentReading() {
@@ -632,14 +890,7 @@ class StudioViewModel(
   fun stepDocumentChunk(delta: Int, finishedMessage: String) {
     val session = uiState.value.documentSession ?: return
     val nextIndex = (session.clampedChunkIndex + delta).coerceIn(0, session.chunks.lastIndex)
-    val wasReading = isReadingDocFlow.value
-    stopDocumentReading()
-    viewModelScope.launch {
-      documentSessionRepository.updateChunkIndex(nextIndex)
-      if (wasReading) {
-        startDocumentReading(finishedMessage)
-      }
-    }
+    jumpToDocumentChunk(nextIndex, finishedMessage)
   }
 
   fun closeDocumentSession() {
@@ -778,6 +1029,8 @@ class StudioViewModel(
             },
           )
           synthesisFlow.value = SynthesisState.Finalizing
+          lastSubtitleCues = output.subtitleCues
+          hasLastSubtitlesFlow.value = output.subtitleCues.isNotEmpty()
           savedFlagFlow.value = sampleTextOverride != null
           val elapsed = System.currentTimeMillis() - startMs
           synthesisFlow.value = SynthesisState.Success(
@@ -806,6 +1059,130 @@ class StudioViewModel(
     }
   }
 
+  fun generateDialogueScript(
+    scriptTitle: String,
+    scriptText: String,
+    speakerVoices: Map<String, VoiceProfile>,
+    interTurnPauseMs: Int,
+    normalizeLoudness: Boolean,
+    savedNotice: String,
+  ) {
+    val parsedLines = DialogueScriptParser.parse(scriptText)
+    if (parsedLines.isEmpty()) {
+      snackbarFlow.value = "Kịch bản chưa có lời thoại hợp lệ."
+      return
+    }
+    stopDocumentReading()
+    activeJob?.cancel()
+    activeJob = viewModelScope.launch {
+      synthesisFlow.value = SynthesisState.Preparing
+      audioPlayer.stop()
+      val startMs = System.currentTimeMillis()
+      try {
+        val fallbackOffline = uiState.value.availableVoices.firstOrNull {
+          !it.isOnline && modelRepository.isModelInstalled(it.modelId)
+        } ?: error("Cần cài ít nhất một mô hình giọng Offline để tạo kịch bản hội thoại.")
+
+        val turns = parsedLines.map { line ->
+          val assigned = speakerVoices[line.speakerLabel]?.takeIf {
+            !it.isOnline && modelRepository.isModelInstalled(it.modelId)
+          } ?: fallbackOffline
+          val modelSpec = ModelCatalog.findModel(assigned.modelId)?.takeIf { it.isAvailable }
+            ?: error("Mô hình '${assigned.modelId}' cho vai '${line.speakerLabel}' chưa cài đặt.")
+          modelRepository.ensureEngineDependencies(assigned.modelId)
+          val paths = modelRepository.resolvePaths(assigned.modelId)
+            ?: error("Thiếu tệp mô hình '${assigned.modelId}' cho vai '${line.speakerLabel}'.")
+          val baseParams = latestSettings.synthesisParams
+          val lineParams = assigned.cloneTuning?.let { tuning ->
+            applyTuningToParams(baseParams, assigned, tuning)
+          } ?: baseParams.copy(
+            speakerId = assigned.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+            voicePresetKey = assigned.presetKey,
+            vieNeuDialect = assigned.dialect,
+          )
+          DialogueSynthesisTurn(
+            speakerLabel = line.speakerLabel,
+            text = line.text,
+            model = modelSpec,
+            paths = paths,
+            params = lineParams,
+          )
+        }
+
+        val id = UUID.randomUUID().toString().take(8)
+        val destWav = libraryRepository.allocateOutputFile(id)
+        val output = inferenceExecutor.synthesizeMultiSpeakerScript(
+          turns = turns,
+          backendPreference = latestSettings.accelerationBackend,
+          outputWavFile = destWav,
+          interTurnPauseMs = interTurnPauseMs,
+          normalizeLoudness = normalizeLoudness,
+          pronunciationRules = latestSettings.pronunciationRules,
+          onProgress = { prog ->
+            synthesisFlow.value = SynthesisState.Processing(prog.completedChunks, prog.totalChunks, prog.activeBackend)
+          },
+        )
+        synthesisFlow.value = SynthesisState.Finalizing
+        lastSubtitleCues = output.subtitleCues
+        hasLastSubtitlesFlow.value = output.subtitleCues.isNotEmpty()
+        val srtPath = if (output.subtitleCues.isNotEmpty()) {
+          val srtFile = libraryRepository.allocateSrtFile(id)
+          srtFile.writeText(SrtFormatter.format(output.subtitleCues), Charsets.UTF_8)
+          srtFile.absolutePath
+        } else {
+          null
+        }
+        val cleanTitle = scriptTitle.trim().ifBlank { "Hội thoại (${turns.map { it.speakerLabel }.distinct().size} vai)" }
+        val item = AudioLibraryItem(
+          id = id,
+          title = cleanTitle,
+          filePath = destWav.absolutePath,
+          durationMs = output.durationMs,
+          sizeBytes = destWav.length(),
+          createdAtEpochMs = System.currentTimeMillis(),
+          voiceName = output.backendUsed,
+          languageLabel = "Kịch bản đa giọng",
+          isOnline = false,
+          engine = turns.first().model.engine,
+          tokensUsed = output.tokensProcessed,
+          srtFilePath = srtPath,
+        )
+        libraryRepository.addItem(item)
+        savedFlagFlow.value = true
+        val elapsed = System.currentTimeMillis() - startMs
+        synthesisFlow.value = SynthesisState.Success(
+          outputPath = destWav.absolutePath,
+          durationMs = output.durationMs,
+          tokensProcessed = output.tokensProcessed,
+          elapsedMs = elapsed,
+          backendUsed = output.backendUsed,
+        )
+        snackbarFlow.value = savedNotice
+        if (latestSettings.completionSoundEnabled) {
+          onSpeechGenerationCompleted(cleanTitle, output.durationMs)
+        }
+        audioPlayer.playFile(destWav.absolutePath, cleanTitle, output.backendUsed)
+      } catch (_: InterruptedException) {
+        synthesisFlow.value = SynthesisState.Cancelled
+      } catch (t: Throwable) {
+        if (t is CancellationException) throw t
+        synthesisFlow.value = SynthesisState.Failed(t.message ?: "Không thể tổng hợp kịch bản hội thoại.")
+      }
+    }
+  }
+
+  fun handleSharedText(sharedText: String, autoSpeak: Boolean) {
+    val clean = sharedText.trim()
+    if (clean.isEmpty()) return
+    onTextChanged(clean)
+    if (autoSpeak) {
+      viewModelScope.launch {
+        delay(120L)
+        generateSpeech(sampleTextOverride = clean)
+      }
+    }
+  }
+
   fun cancelSynthesis() {
     inferenceExecutor.cancelCurrent()
     activeJob?.cancel()
@@ -817,11 +1194,29 @@ class StudioViewModel(
 
   fun seekTo(ms: Long) = audioPlayer.seekTo(ms)
 
+  fun exportLatestSrtToUri(context: Context, destUri: Uri, exportedNotice: String) {
+    val cues = lastSubtitleCues
+    if (cues.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        val srtContent = SrtFormatter.format(cues)
+        context.contentResolver.openOutputStream(destUri)?.use { out ->
+          out.write(srtContent.toByteArray(Charsets.UTF_8))
+        } ?: error("Không thể ghi tệp phụ đề SRT.")
+      }.onSuccess {
+        snackbarFlow.value = exportedNotice
+      }.onFailure { err ->
+        snackbarFlow.value = err.message ?: "Xuất phụ đề SRT thất bại."
+      }
+    }
+  }
+
   fun saveLatestToLibrary(savedNotice: String) {
     val result = uiState.value.synthesisState as? SynthesisState.Success ?: return
     val voice = uiState.value.selectedVoice
     val rawTitle = uiState.value.text.trim().lineSequence().firstOrNull().orEmpty().take(42)
       .ifBlank { voice.name }
+    val cuesSnapshot = lastSubtitleCues
 
     viewModelScope.launch(Dispatchers.IO) {
       val id = UUID.randomUUID().toString().take(8)
@@ -829,6 +1224,14 @@ class StudioViewModel(
       val src = File(result.outputPath)
       if (!src.isFile) return@launch
       src.copyTo(dest, overwrite = true)
+
+      val srtPath = if (cuesSnapshot.isNotEmpty()) {
+        val srtFile = libraryRepository.allocateSrtFile(id)
+        srtFile.writeText(SrtFormatter.format(cuesSnapshot), Charsets.UTF_8)
+        srtFile.absolutePath
+      } else {
+        null
+      }
 
       val item = AudioLibraryItem(
         id = id,
@@ -842,6 +1245,7 @@ class StudioViewModel(
         isOnline = voice.isOnline,
         engine = voice.engine,
         tokensUsed = result.tokensProcessed,
+        srtFilePath = srtPath,
       )
       libraryRepository.addItem(item)
       savedFlagFlow.value = true
@@ -872,7 +1276,9 @@ private data class CloningFlows(
 
 private data class ReaderFlows(
   val session: DocumentSession?,
+  val savedDocuments: List<DocumentSession>,
   val extracting: Boolean,
   val reading: Boolean,
+  val audiobookExportProgress: Pair<Int, Int>?,
   val timer: SleepTimerState,
 )

@@ -7,6 +7,7 @@ import com.nexo.tts.core.data.LibraryRepository
 import com.nexo.tts.core.model.AudioExportFormat
 import com.nexo.tts.core.model.AudioLibraryItem
 import com.nexo.tts.core.nativetts.AudioStreamPlayer
+import com.nexo.tts.core.nativetts.PlaybackTrack
 import com.nexo.tts.core.nativetts.PlaybackUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -121,9 +122,41 @@ class LibraryViewModel(
     if (uiState.value.playback.currentFilePath == item.filePath) {
       audioPlayer.togglePlayPause()
     } else {
-      audioPlayer.playFile(item.filePath, item.title, "${item.voiceName} · ${item.languageLabel}")
+      val visible = uiState.value.items
+      val idx = visible.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+      if (visible.size > 1) {
+        val tracks = visible.map {
+          PlaybackTrack(
+            filePath = it.filePath,
+            title = it.title,
+            subtitle = "${it.voiceName} · ${it.languageLabel}",
+          )
+        }
+        audioPlayer.playQueue(tracks, startIndex = idx)
+      } else {
+        audioPlayer.playFile(item.filePath, item.title, "${item.voiceName} · ${item.languageLabel}")
+      }
     }
   }
+
+  fun playAll(startIndex: Int = 0) {
+    val visible = uiState.value.items
+    if (visible.isEmpty()) return
+    val tracks = visible.map {
+      PlaybackTrack(
+        filePath = it.filePath,
+        title = it.title,
+        subtitle = "${it.voiceName} · ${it.languageLabel}",
+      )
+    }
+    audioPlayer.playQueue(tracks, startIndex = startIndex.coerceIn(0, tracks.lastIndex))
+  }
+
+  fun playNext() = audioPlayer.playNext()
+
+  fun playPrevious() = audioPlayer.playPrevious()
+
+  fun setPlaybackSpeed(speed: Float) = audioPlayer.setPlaybackSpeed(speed)
 
   fun togglePlayPause() = audioPlayer.togglePlayPause()
 

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">NexoTTS</string>
+    <string name="action_read_with_nexo">Đọc bằng NexoTTS</string>
 </resources>

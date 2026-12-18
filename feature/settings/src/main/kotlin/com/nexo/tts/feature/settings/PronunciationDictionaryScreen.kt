@@ -1,6 +1,8 @@
 package com.nexo.tts.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,9 +28,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
@@ -55,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +85,7 @@ fun PronunciationDictionaryScreen(
 
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val rules = state.settings.pronunciationRules
+  val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -99,6 +106,41 @@ fun PronunciationDictionaryScreen(
 
   val presetsAddedFmt = stringResource(R.string.dict_presets_added)
   val presetsNoneMsg = stringResource(R.string.dict_presets_already_added)
+  val exportedFmt = stringResource(R.string.dict_exported_notice)
+  val importedFmt = stringResource(R.string.dict_imported_notice)
+  val importEmptyMsg = stringResource(R.string.dict_import_empty_notice)
+
+  val exportDictLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.CreateDocument("application/json"),
+  ) { uri ->
+    if (uri != null) {
+      viewModel.exportPronunciationRules(context, uri) { result ->
+        scope.launch {
+          val msg = result.fold(
+            onSuccess = { count -> String.format(exportedFmt, count) },
+            onFailure = { it.message ?: "Export failed" },
+          )
+          snackbarHostState.showSnackbar(msg)
+        }
+      }
+    }
+  }
+
+  val importDictLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) {
+      viewModel.importPronunciationRules(context, uri) { result ->
+        scope.launch {
+          val msg = result.fold(
+            onSuccess = { count -> if (count > 0) String.format(importedFmt, count) else importEmptyMsg },
+            onFailure = { it.message ?: "Import failed" },
+          )
+          snackbarHostState.showSnackbar(msg)
+        }
+      }
+    }
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -137,6 +179,28 @@ fun PronunciationDictionaryScreen(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
           )
+          IconButton(
+            onClick = { importDictLauncher.launch(arrayOf("application/json", "text/csv", "text/plain", "*/*")) },
+            modifier = Modifier.testTag("dict_import_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.FileUpload,
+              contentDescription = stringResource(R.string.dict_import_cta),
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+          if (rules.isNotEmpty()) {
+            IconButton(
+              onClick = { exportDictLauncher.launch("nexotts_pronunciation_dict.json") },
+              modifier = Modifier.testTag("dict_export_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.FileDownload,
+                contentDescription = stringResource(R.string.dict_export_cta),
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
           TextButton(
             onClick = {
               viewModel.addStarterPronunciationRules { added ->
@@ -211,6 +275,11 @@ fun PronunciationDictionaryScreen(
                 rowRules.forEach { rule ->
                   PronunciationRuleCard(
                     rule = rule,
+                    onPreview = {
+                      viewModel.previewPronunciationRule(rule.replacement) { err ->
+                        scope.launch { snackbarHostState.showSnackbar(err) }
+                      }
+                    },
                     onEdit = {
                       editingRule = rule
                       showEditorDialog = true
@@ -234,6 +303,11 @@ fun PronunciationDictionaryScreen(
             items(filteredRules, key = { it.id }) { rule ->
               PronunciationRuleCard(
                 rule = rule,
+                onPreview = {
+                  viewModel.previewPronunciationRule(rule.replacement) { err ->
+                    scope.launch { snackbarHostState.showSnackbar(err) }
+                  }
+                },
                 onEdit = {
                   editingRule = rule
                   showEditorDialog = true
@@ -307,6 +381,7 @@ fun PronunciationDictionaryScreen(
 @Composable
 private fun PronunciationRuleCard(
   rule: PronunciationRule,
+  onPreview: () -> Unit,
   onEdit: () -> Unit,
   onToggle: () -> Unit,
   onDelete: () -> Unit,
@@ -349,6 +424,16 @@ private fun PronunciationRuleCard(
             RuleBadge(text = stringResource(R.string.dict_badge_case))
           }
         }
+      }
+      IconButton(
+        onClick = onPreview,
+        modifier = Modifier.testTag("dict_rule_preview_${rule.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+          contentDescription = stringResource(R.string.dict_preview_cd),
+          tint = MaterialTheme.colorScheme.primary,
+        )
       }
       Switch(
         checked = rule.isEnabled,

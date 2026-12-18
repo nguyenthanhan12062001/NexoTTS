@@ -49,6 +49,30 @@ object AudioSampleDecoder {
     }
   }
 
+  fun decodeToMonoFloat(
+    context: Context,
+    uri: Uri,
+    maxSeconds: Float = 60f,
+  ): DecodedMonoAudio {
+    val temp = File.createTempFile("nexo_raw_decode_", ".audio", context.cacheDir)
+    return try {
+      context.contentResolver.openInputStream(uri)?.use { input ->
+        temp.outputStream().use { output -> input.copyTo(output) }
+      } ?: error("Không thể đọc tệp âm thanh đã chọn.")
+      decodeToMonoFloat(temp, maxSeconds)
+    } finally {
+      temp.delete()
+    }
+  }
+
+  fun decodeToMonoFloat(
+    file: File,
+    maxSeconds: Float = 600f,
+  ): DecodedMonoAudio {
+    require(file.isFile && file.length() > 0L) { "Tệp âm thanh không tồn tại hoặc rỗng." }
+    return tryDecodeWavFast(file, maxSeconds) ?: decodeWithMediaCodec(file, maxSeconds)
+  }
+
   fun decodeAndPreclean(
     file: File,
     maxSeconds: Float = 32f,

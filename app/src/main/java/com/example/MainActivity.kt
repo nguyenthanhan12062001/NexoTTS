@@ -90,11 +90,16 @@ import com.nexo.tts.feature.settings.OnlineConfigScreen
 import com.nexo.tts.feature.settings.PronunciationDictionaryScreen
 import com.nexo.tts.feature.settings.SettingsScreen
 import com.nexo.tts.feature.settings.SettingsViewModel
+import android.net.Uri
+import androidx.compose.runtime.LaunchedEffect
+import com.nexo.tts.feature.studio.DialogueScriptScreen
 import com.nexo.tts.feature.studio.DocumentReaderScreen
 import com.nexo.tts.feature.studio.StudioScreen
 import com.nexo.tts.feature.studio.StudioViewModel
 import com.nexo.tts.feature.studio.VoiceCloningScreen
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
@@ -105,12 +110,15 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteVoicePicker
 @Serializable data object RouteDocumentReader
 @Serializable data object RouteVoiceCloning
+@Serializable data object RouteDialogueScript
 @Serializable data object RouteNowPlaying
 @Serializable data object RouteOnlineConfig
 @Serializable data object RoutePronunciationDict
 @Serializable data object RouteAbout
 
 class MainActivity : ComponentActivity() {
+  private val incomingIntentFlow = MutableStateFlow<Intent?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
@@ -119,6 +127,7 @@ class MainActivity : ComponentActivity() {
         requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
       }
     }
+    intent?.let { dispatchExternalIntent(it) }
     val container = (application as NexoTtsApplication).container
 
     setContent {
@@ -157,9 +166,26 @@ class MainActivity : ComponentActivity() {
         LocalLifecycleOwner provides this@MainActivity,
       ) {
         NexoTtsTheme(themeMode = settings.themeMode) {
-          NexoTtsAppRoot(container = container, settings = settings)
+          NexoTtsAppRoot(
+            container = container,
+            settings = settings,
+            incomingIntents = incomingIntentFlow,
+            onIntentConsumed = { incomingIntentFlow.value = null },
+          )
         }
       }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    dispatchExternalIntent(intent)
+  }
+
+  private fun dispatchExternalIntent(intent: Intent) {
+    if (intent.action == Intent.ACTION_PROCESS_TEXT || intent.action == Intent.ACTION_SEND) {
+      incomingIntentFlow.value = Intent(intent)
     }
   }
 }
@@ -168,6 +194,8 @@ class MainActivity : ComponentActivity() {
 private fun NexoTtsAppRoot(
   container: AppContainer,
   settings: UserSettings,
+  incomingIntents: StateFlow<Intent?>,
+  onIntentConsumed: () -> Unit,
 ) {
   val navController = rememberNavController()
   val backStack by navController.currentBackStackEntryAsState()
@@ -222,6 +250,9 @@ private fun NexoTtsAppRoot(
           inferenceExecutor = container.inferenceExecutor,
           appVersionInfo = container.appVersionInfo,
           onPreviewCompletionSound = { container.completionNotifier.previewChime() },
+          modelRepository = container.modelRepository,
+          audioPlayer = container.audioPlayer,
+          cacheDir = container.cacheDir,
         ) as T
         else -> error("Unknown ViewModel: ${modelClass.name}")
       }
@@ -234,6 +265,43 @@ private fun NexoTtsAppRoot(
   val settingsVm: SettingsViewModel = viewModel(factory = factory)
   val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()
   val studioState by studioVm.uiState.collectAsStateWithLifecycle()
+  val pendingIntent by incomingIntents.collectAsStateWithLifecycle()
+
+  LaunchedEffect(pendingIntent) {
+    val ext = pendingIntent ?: return@LaunchedEffect
+    when (ext.action) {
+      Intent.ACTION_PROCESS_TEXT -> {
+        val selected = ext.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty().trim()
+        if (selected.isNotEmpty()) {
+          studioVm.handleSharedText(selected, autoSpeak = true)
+          navController.navigate(RouteStudio) {
+            launchSingleTop = true
+          }
+        }
+      }
+      Intent.ACTION_SEND -> {
+        @Suppress("DEPRECATION")
+        val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          ext.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+          ext.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        val sharedText = ext.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (streamUri != null) {
+          studioVm.importDocumentFromUri(streamUri)
+          navController.navigate(RouteDocumentReader) {
+            launchSingleTop = true
+          }
+        } else if (sharedText.isNotEmpty()) {
+          studioVm.handleSharedText(sharedText, autoSpeak = false)
+          navController.navigate(RouteStudio) {
+            launchSingleTop = true
+          }
+        }
+      }
+    }
+    onIntentConsumed()
+  }
 
   val hasUpdateBadge = settingsState.updateResult is UpdateCheckResult.UpdateAvailable
   val isStudio = currentDest?.hasRoute<RouteStudio>() == true || currentDest == null
@@ -284,6 +352,8 @@ private fun NexoTtsAppRoot(
                 onTogglePlayPause = studioVm::togglePlayPause,
                 onDismissPlayer = { container.audioPlayer.dismiss() },
                 onOpenFullPlayer = { navController.navigate(RouteNowPlaying) },
+                onPrevious = { container.audioPlayer.playPrevious() },
+                onNext = { container.audioPlayer.playNext() },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
               )
             }
@@ -432,6 +502,7 @@ private fun NexoTtsAppRoot(
                   onOpenPronunciationDict = { navController.navigate(RoutePronunciationDict) },
                   onOpenDocumentReader = { navController.navigate(RouteDocumentReader) },
                   onOpenVoiceCloning = { navController.navigate(RouteVoiceCloning) },
+                  onOpenDialogueScript = { navController.navigate(RouteDialogueScript) },
                   onOpenNowPlaying = { navController.navigate(RouteNowPlaying) },
                 )
               }
@@ -439,6 +510,7 @@ private fun NexoTtsAppRoot(
                 LibraryScreen(
                   viewModel = libraryVm,
                   onGoToStudio = { navigateTopLevel(RouteStudio) },
+                  onOpenFullPlayer = { navController.navigate(RouteNowPlaying) },
                 )
               }
               composable<RouteModels> {
@@ -505,6 +577,12 @@ private fun NexoTtsAppRoot(
                   },
                 )
               }
+              composable<RouteDialogueScript> {
+                DialogueScriptScreen(
+                  viewModel = studioVm,
+                  onNavigateBack = { navController.popBackStack() },
+                )
+              }
               composable<RouteNowPlaying> {
                 NowPlayingScreen(
                   playback = studioState.playback,
@@ -512,6 +590,9 @@ private fun NexoTtsAppRoot(
                   onSeekTo = studioVm::seekTo,
                   onDismissPlayer = { container.audioPlayer.dismiss() },
                   onNavigateBack = { navController.popBackStack() },
+                  onPrevious = { container.audioPlayer.playPrevious() },
+                  onNext = { container.audioPlayer.playNext() },
+                  onChangeSpeed = { container.audioPlayer.setPlaybackSpeed(it) },
                 )
               }
               composable<RouteOnlineConfig> {
@@ -541,6 +622,8 @@ private fun NexoTtsAppRoot(
               onTogglePlayPause = studioVm::togglePlayPause,
               onDismissPlayer = { container.audioPlayer.dismiss() },
               onOpenFullPlayer = { navController.navigate(RouteNowPlaying) },
+              onPrevious = { container.audioPlayer.playPrevious() },
+              onNext = { container.audioPlayer.playNext() },
               modifier = Modifier
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp),

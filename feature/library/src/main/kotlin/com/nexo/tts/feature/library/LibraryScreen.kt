@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -154,6 +155,10 @@ fun LibraryScreen(
     ActivityResultContracts.CreateDocument(AudioExportFormat.M4A.mimeType),
     onResult = handleExportUri,
   )
+  val srtExportLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.CreateDocument(AudioExportFormat.SRT.mimeType),
+    onResult = handleExportUri,
+  )
 
   val deletedFmt = stringResource(R.string.library_deleted_snackbar)
   val undoLabel = stringResource(R.string.action_undo)
@@ -243,6 +248,22 @@ fun LibraryScreen(
               )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+              if (state.items.isNotEmpty()) {
+                TextButton(
+                  onClick = { viewModel.playAll(0) },
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("library_play_all_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                  Spacer(Modifier.width(4.dp))
+                  Text(stringResource(R.string.library_play_all), maxLines = 1)
+                }
+              }
               IconButton(
                 onClick = {
                   showSearch = !showSearch
@@ -528,6 +549,19 @@ fun LibraryScreen(
             },
             modifier = Modifier.testTag("export_format_m4a"),
           )
+          if (!item.srtFilePath.isNullOrBlank() && File(item.srtFilePath!!).isFile) {
+            ExportFormatOptionCard(
+              title = stringResource(R.string.action_export_srt),
+              subtitle = "SubRip (.srt) · UTF-8",
+              onClick = {
+                formatDialogTarget = null
+                pendingExportFormat = AudioExportFormat.SRT
+                exportTarget = item
+                srtExportLauncher.launch("$safeTitle.srt")
+              },
+              modifier = Modifier.testTag("export_format_srt"),
+            )
+          }
         }
       },
       confirmButton = {},

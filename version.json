@@ -9,35 +9,39 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 18,
+  "latestVersionCode": 20,
   "channels": {
     "stable": {
-      "versionName": "2.2.0",
-      "versionCode": 17,
-      "tag": "v2.2.0",
+      "versionName": "2.3.0",
+      "versionCode": 19,
+      "tag": "v2.3.0",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v2.2.0 unlocks full offline model capabilities: in-app microphone recording, audio sample trimming, and renaming for cloned voices; VieNeu emotion/English quick tags, seed variation, Turbo ONNX advanced sampling, live chunk streaming playback, GGUF JSON reference voice picker; all 53 Kokoro v1.0 voices; Piper noise_scale_w; and Beta labeling for Online Services.",
+      "updateMessage": "NexoTTS v2.3.0 delivers major offline studio upgrades: Multi-Speaker Script/Dialogue mode, Document Reader v2 (gapless prefetch, multi-book shelf, bookmarks, Audiobook WAV+SRT export), Voice Cloning Pro (JSON backup/import, live DSP sample quality meter, multi-sample embedding averaging), inline [nghỉ] pause tags, RMS/peak loudness normalization, automatic .SRT subtitle export, Android Share/ProcessText & System TTS voice sync, Library playlist queue with speed control, Pronunciation Dictionary JSON/CSV I/O + listen preview, and R8/ProGuard release minification.",
       "releaseNotes": [
-        "Added in-app microphone recording, interactive audio sample trim range slider with segment preview, and custom naming/renaming for saved cloned voices (Nano & Turbo ONNX).",
-        "Unlocked full VieNeu capabilities in Studio & Voice Clone tuning: quick emotion & <en> bilingual tag chips, seed/variation control, Turbo ONNX advanced sampling (Top-K, Top-P, Repetition Penalty, Ref Codes toggle), live chunk streaming playback, and VieNeu GGUF JSON reference voice selection.",
-        "Expanded Kokoro v1.0 Multi-Lang catalog to all 53 verified speakers (0–52) and added Piper VIVOS quick speaker presets plus rhythm variation (noise_scale_w).",
-        "Labeled Online Services as BETA with a clear roadmap note for deferred cloud features."
+        "Added Multi-Speaker Script / Dialogue mode ([Speaker]: text) with per-role offline voice casting, configurable inter-turn pauses, loudness leveling, and combined WAV + SRT export.",
+        "Upgraded Document Reader v2 with background 1-chunk prefetch for gapless reading, multi-document Bookshelf, chunk Bookmarks, and one-tap Audiobook (WAV + SRT) export to Library.",
+        "Upgraded Voice Cloning Pro with .json backup/import, live DSP sample quality analyzer (SNR, clipping, active speech warnings), and multi-sample speaker embedding averaging (up to 3 extra samples).",
+        "Added inline [nghỉ 0.5s]/[nghỉ 1s] pause tags across all offline engines, optional RMS/Peak loudness normalization, and automatic SubRip (.SRT) subtitle generation and export in Studio and Library.",
+        "Added Android ACTION_PROCESS_TEXT ('Read with NexoTTS') and ACTION_SEND (text & TXT/PDF/EPUB) integration, plus upgraded System TTS service with onGetVoices(), language auto-routing, full ClonedVoiceTuning, and noiseScaleW sync.",
+        "Added Library sequential playlist queue (Play All, Next/Previous, 0.75x–2.0x playback speed) in MiniPlayer and Now Playing, plus Pronunciation Dictionary JSON/CSV import/export and live listen preview.",
+        "Enabled R8 code minification and resource shrinking for release builds with dedicated ProGuard keep rules for JNI, ONNX Runtime, Kotlinx Serialization, WorkManager, and PDF/EPUB extractors."
       ]
     },
     "beta": {
-      "versionName": "2.2.0-beta.1",
-      "versionCode": 18,
-      "tag": "beta-v2.2.0-beta.1",
+      "versionName": "2.3.0-beta.1",
+      "versionCode": 20,
+      "tag": "beta-v2.3.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v2.2.0-beta.1 preview with mic recording, sample trimming, cloned voice renaming, full VieNeu/Kokoro/Piper offline controls, live streaming playback, and Online Services BETA badge.",
+      "updateMessage": "NexoTTS v2.3.0-beta.1 preview featuring Multi-Speaker Dialogue mode, Document Reader v2 + Audiobook export, Voice Cloning Pro tools, [nghỉ] pause tags, Loudness Normalization, SRT subtitles, Android Share/ProcessText, System TTS sync, Library queue, Dictionary I/O, and R8 release minification.",
       "releaseNotes": [
-        "Microphone recording, sample trim range slider, and rename support for cloned voices.",
-        "VieNeu emotion/<en> quick tags, seed variation, Turbo ONNX Top-K/Top-P/Repetition Penalty/Ref Codes, live streaming playback, and GGUF JSON reference picker.",
-        "All 53 Kokoro v1.0 voices, Piper noise_scale_w + quick presets, and Online Services BETA badge."
+        "Multi-Speaker Script / Dialogue mode with per-role offline voice casting and combined WAV + SRT export.",
+        "Document Reader v2: gapless prefetch, multi-book shelf, bookmarks, and Audiobook WAV + SRT export.",
+        "Voice Cloning Pro: JSON backup/import, real-time DSP sample quality meter, and multi-sample embedding averaging.",
+        "Studio [nghỉ] pause tags, RMS/Peak loudness normalization, automatic .SRT export, Library playlist queue, Dictionary JSON/CSV I/O + preview, Android Share/ProcessText & System TTS sync, and R8 release minification."
       ]
     }
   },

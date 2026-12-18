@@ -18,6 +18,7 @@ data class DocumentSession(
   val chunks: List<String>,
   val currentChunkIndex: Int = 0,
   val updatedAtEpochMs: Long = 0L,
+  val bookmarks: List<Int> = emptyList(),
 ) {
   val totalChunks: Int
     get() = chunks.size
@@ -28,6 +29,12 @@ data class DocumentSession(
   val progressFraction: Float
     get() = if (chunks.isEmpty()) 0f else ((clampedChunkIndex + 1).toFloat() / chunks.size).coerceIn(0f, 1f)
 }
+
+@Serializable
+data class DocumentLibraryStore(
+  val activeDocumentId: String? = null,
+  val documents: List<DocumentSession> = emptyList(),
+)
 
 data class SleepTimerState(
   val selectedMinutes: Int = 0,
@@ -40,4 +47,5 @@ data class SleepTimerState(
 enum class AudioExportFormat(val extension: String, val mimeType: String) {
   WAV("wav", "audio/wav"),
   M4A("m4a", "audio/mp4"),
+  SRT("srt", "application/x-subrip"),
 }

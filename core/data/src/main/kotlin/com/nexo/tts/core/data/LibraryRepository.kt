@@ -28,7 +28,7 @@ class LibraryRepository(private val context: Context) {
   private val _items = MutableStateFlow<List<AudioLibraryItem>>(emptyList())
   val items: StateFlow<List<AudioLibraryItem>> = _items.asStateFlow()
 
-  private var recentlyDeleted: List<Pair<AudioLibraryItem, ByteArray>> = emptyList()
+  private var recentlyDeleted: List<Triple<AudioLibraryItem, ByteArray, ByteArray>> = emptyList()
 
   suspend fun reload() = withContext(Dispatchers.IO) {
     mutex.withLock {
@@ -37,6 +37,8 @@ class LibraryRepository(private val context: Context) {
   }
 
   fun allocateOutputFile(id: String): File = File(audioDir, "nexo_$id.wav")
+
+  fun allocateSrtFile(id: String): File = File(audioDir, "nexo_$id.srt")
 
   suspend fun addItem(item: AudioLibraryItem) = withContext(Dispatchers.IO) {
     mutex.withLock {
@@ -59,14 +61,17 @@ class LibraryRepository(private val context: Context) {
   suspend fun deleteItems(ids: Set<String>) = withContext(Dispatchers.IO) {
     mutex.withLock {
       val current = readIndexLocked()
-      val deletedBackup = mutableListOf<Pair<AudioLibraryItem, ByteArray>>()
+      val deletedBackup = mutableListOf<Triple<AudioLibraryItem, ByteArray, ByteArray>>()
       val remaining = mutableListOf<AudioLibraryItem>()
       for (item in current) {
         if (item.id in ids) {
           val f = File(item.filePath)
           val bytes = if (f.isFile) f.readBytes() else ByteArray(0)
-          deletedBackup += item to bytes
+          val srtFile = item.srtFilePath?.let(::File)
+          val srtBytes = if (srtFile != null && srtFile.isFile) srtFile.readBytes() else ByteArray(0)
+          deletedBackup += Triple(item, bytes, srtBytes)
           f.delete()
+          srtFile?.delete()
         } else {
           remaining += item
         }
@@ -81,9 +86,12 @@ class LibraryRepository(private val context: Context) {
     mutex.withLock {
       if (recentlyDeleted.isEmpty()) return@withContext false
       val restored = mutableListOf<AudioLibraryItem>()
-      for ((item, bytes) in recentlyDeleted) {
+      for ((item, bytes, srtBytes) in recentlyDeleted) {
         if (bytes.isNotEmpty()) {
           File(item.filePath).apply { parentFile?.mkdirs(); writeBytes(bytes) }
+        }
+        if (srtBytes.isNotEmpty() && !item.srtFilePath.isNullOrBlank()) {
+          File(item.srtFilePath!!).apply { parentFile?.mkdirs(); writeBytes(srtBytes) }
         }
         restored += item
       }
@@ -101,15 +109,17 @@ class LibraryRepository(private val context: Context) {
     format: AudioExportFormat = AudioExportFormat.WAV,
   ): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
-      val src = File(item.filePath)
-      check(src.isFile) { "Source audio file is missing." }
       when (format) {
         AudioExportFormat.WAV -> {
+          val src = File(item.filePath)
+          check(src.isFile) { "Source audio file is missing." }
           context.contentResolver.openOutputStream(destUri)?.use { out ->
             src.inputStream().use { input -> input.copyTo(out) }
           } ?: error("Cannot write to selected destination.")
         }
         AudioExportFormat.M4A -> {
+          val src = File(item.filePath)
+          check(src.isFile) { "Source audio file is missing." }
           val tempM4a = File.createTempFile("nexo_export_", ".m4a", context.cacheDir)
           try {
             WavToM4aConverter.convert(src, tempM4a)
@@ -119,6 +129,14 @@ class LibraryRepository(private val context: Context) {
           } finally {
             tempM4a.delete()
           }
+        }
+        AudioExportFormat.SRT -> {
+          val srtPath = item.srtFilePath
+          val srtFile = srtPath?.let(::File)
+          check(srtFile != null && srtFile.isFile) { "Bản âm thanh này chưa có tệp phụ đề SRT." }
+          context.contentResolver.openOutputStream(destUri)?.use { out ->
+            srtFile.inputStream().use { input -> input.copyTo(out) }
+          } ?: error("Cannot write to selected destination.")
         }
       }
       Unit

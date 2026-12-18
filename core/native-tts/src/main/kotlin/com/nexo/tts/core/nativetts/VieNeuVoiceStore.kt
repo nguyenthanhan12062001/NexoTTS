@@ -457,6 +457,95 @@ object VieNeuVoiceStore {
     return false
   }
 
+  fun findClonedVoiceFile(cloningDir: File, id: String): File? {
+    val cleanId = id
+      .removePrefix("clone_turbo:")
+      .removePrefix("clone_turbo_")
+      .removePrefix("clone:")
+      .removePrefix("clone_")
+    val nanoFile = File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX")
+    if (nanoFile.isFile) return nanoFile
+    val turboFile = File(cloningDir, "$cleanId$TURBO_CLONE_FILE_SUFFIX")
+    if (turboFile.isFile) return turboFile
+    return null
+  }
+
+  /**
+   * Imports a backed-up `.nexo_voice.json` (Nano) or `.nexo_turbo_voice.json` (Turbo) file.
+   * Returns Pair(importedVoiceName, isTurbo).
+   */
+  fun importClonedVoiceJson(cloningDir: File, rawJson: String): Result<Pair<String, Boolean>> = runCatching {
+    val text = rawJson.trim()
+    require(text.isNotEmpty()) { "Tệp sao lưu giọng trống." }
+    cloningDir.mkdirs()
+
+    val nanoCandidate = runCatching { json.decodeFromString<ClonedVoiceRecord>(text) }.getOrNull()
+    if (
+      nanoCandidate != null &&
+      nanoCandidate.speakerEmb.size == SPEAKER_EMB_DIM &&
+      nanoCandidate.styleTokens.size == STYLE_LEN * STYLE_DIM
+    ) {
+      val cleanId = nanoCandidate.id.trim().takeIf {
+        it.isNotEmpty() && !File(cloningDir, "$it$CLONE_FILE_SUFFIX").exists()
+      } ?: UUID.randomUUID().toString().replace("-", "").take(10)
+      val cleanName = nanoCandidate.name.trim().ifBlank { "Giọng nhập ($cleanId)" }
+      val saved = nanoCandidate.copy(
+        id = cleanId,
+        name = cleanName,
+        createdAtEpochMs = System.currentTimeMillis(),
+      )
+      File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX").writeText(json.encodeToString(saved), Charsets.UTF_8)
+      return@runCatching cleanName to false
+    }
+
+    val turboCandidate = runCatching { json.decodeFromString<ClonedTurboVoiceRecord>(text) }.getOrNull()
+    if (turboCandidate != null && turboCandidate.speakerEmb.size == SPEAKER_EMB_DIM) {
+      val cleanId = turboCandidate.id.trim().takeIf {
+        it.isNotEmpty() && !File(cloningDir, "$it$TURBO_CLONE_FILE_SUFFIX").exists()
+      } ?: UUID.randomUUID().toString().replace("-", "").take(10)
+      val cleanName = turboCandidate.name.trim().ifBlank { "Giọng Turbo nhập ($cleanId)" }
+      val saved = turboCandidate.copy(
+        id = cleanId,
+        name = cleanName,
+        createdAtEpochMs = System.currentTimeMillis(),
+      )
+      File(cloningDir, "$cleanId$TURBO_CLONE_FILE_SUFFIX").writeText(json.encodeToString(saved), Charsets.UTF_8)
+      return@runCatching cleanName to true
+    }
+
+    error("Tệp không đúng định dạng sao lưu giọng NexoTTS (.nexo_voice.json / .nexo_turbo_voice.json).")
+  }
+
+  /**
+   * Computes an L2-normalized centroid embedding across multiple voice reference samples
+   * for improved speaker stability and timbre fidelity.
+   */
+  fun averageEmbeddings(embeddings: List<FloatArray>): FloatArray {
+    require(embeddings.isNotEmpty()) { "At least one speaker embedding is required." }
+    if (embeddings.size == 1) return embeddings.first().copyOf()
+    val dim = embeddings.first().size
+    val acc = DoubleArray(dim)
+    var validCount = 0
+    for (emb in embeddings) {
+      if (emb.size != dim) continue
+      var normSq = 0.0
+      for (v in emb) normSq += v.toDouble() * v.toDouble()
+      val norm = kotlin.math.sqrt(normSq).takeIf { it > 1e-8 } ?: 1.0
+      for (i in 0 until dim) {
+        acc[i] += emb[i].toDouble() / norm
+      }
+      validCount++
+    }
+    if (validCount == 0) return embeddings.first().copyOf()
+    var outNormSq = 0.0
+    for (i in 0 until dim) {
+      acc[i] /= validCount.toDouble()
+      outNormSq += acc[i] * acc[i]
+    }
+    val outNorm = kotlin.math.sqrt(outNormSq).takeIf { it > 1e-8 } ?: 1.0
+    return FloatArray(dim) { i -> (acc[i] / outNorm).toFloat() }
+  }
+
   fun deleteClonedVoice(cloningDir: File, id: String): Boolean {
     val cleanId = id
       .removePrefix("clone_turbo:")

@@ -200,6 +200,7 @@ data class TtsSynthesisParams(
   val turboRepetitionPenalty: Float = 1.2f,
   val turboUseRefCodes: Boolean = true,
   val streamWhileGenerating: Boolean = false,
+  val normalizeLoudness: Boolean = false,
 )
 
 data class TextChunk(

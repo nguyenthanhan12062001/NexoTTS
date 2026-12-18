@@ -1,7 +1,11 @@
 package com.nexo.tts.feature.settings
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nexo.tts.core.data.ModelCatalog
+import com.nexo.tts.core.data.ModelRepository
 import com.nexo.tts.core.data.OnlineTtsRepository
 import com.nexo.tts.core.data.SettingsRepository
 import com.nexo.tts.core.data.UpdateRepository
@@ -13,17 +17,22 @@ import com.nexo.tts.core.model.AppVersionInfo
 import com.nexo.tts.core.model.HardwareCapabilities
 import com.nexo.tts.core.model.OnlineProviderConfig
 import com.nexo.tts.core.model.OnlineProviderType
+import com.nexo.tts.core.model.PronunciationDictionaryCodec
 import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.ReleaseChannel
 import com.nexo.tts.core.model.UpdateCheckResult
+import com.nexo.tts.core.nativetts.AudioStreamPlayer
 import com.nexo.tts.core.nativetts.NativeInferenceExecutor
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
   val settings: UserSettings = UserSettings(),
@@ -40,6 +49,9 @@ class SettingsViewModel(
   private val inferenceExecutor: NativeInferenceExecutor,
   private val appVersionInfo: AppVersionInfo,
   private val onPreviewCompletionSound: () -> Unit = {},
+  private val modelRepository: ModelRepository? = null,
+  private val audioPlayer: AudioStreamPlayer? = null,
+  private val cacheDir: File? = null,
 ) : ViewModel() {
 
   private val hardwareFlow = MutableStateFlow(HardwareCapabilities())
@@ -152,6 +164,77 @@ class SettingsViewModel(
     viewModelScope.launch {
       val added = settingsRepository.addStarterPronunciationRules(PronunciationRuleApplier.starterPresets)
       onAdded(added)
+    }
+  }
+
+  fun exportPronunciationRules(context: Context, destUri: Uri, onDone: (Result<Int>) -> Unit) {
+    val rules = uiState.value.settings.pronunciationRules
+    viewModelScope.launch {
+      val res = withContext(Dispatchers.IO) {
+        runCatching {
+          val content = PronunciationDictionaryCodec.exportJson(rules)
+          context.contentResolver.openOutputStream(destUri)?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+          } ?: error("Không thể ghi tệp từ điển.")
+          rules.size
+        }
+      }
+      onDone(res)
+    }
+  }
+
+  fun importPronunciationRules(context: Context, srcUri: Uri, onDone: (Result<Int>) -> Unit) {
+    viewModelScope.launch {
+      val res = withContext(Dispatchers.IO) {
+        runCatching {
+          val raw = context.contentResolver.openInputStream(srcUri)?.use { input ->
+            input.readBytes().toString(Charsets.UTF_8)
+          } ?: error("Không thể đọc tệp từ điển.")
+          val parsed = PronunciationDictionaryCodec.importRules(raw)
+          if (parsed.isEmpty()) return@runCatching 0
+          settingsRepository.addStarterPronunciationRules(parsed)
+        }
+      }
+      onDone(res)
+    }
+  }
+
+  fun previewPronunciationRule(text: String, onError: (String) -> Unit) {
+    val clean = text.trim()
+    if (clean.isEmpty()) return
+    val repo = modelRepository ?: return
+    val player = audioPlayer ?: return
+    val dir = cacheDir ?: return
+    val currentSettings = uiState.value.settings
+    viewModelScope.launch {
+      runCatching {
+        val allOffline = (ModelCatalog.allVoices() + repo.listClonedVoices()).filter { !it.isOnline }
+        val voice = allOffline.firstOrNull { it.id == currentSettings.selectedVoiceId && repo.isModelInstalled(it.modelId) }
+          ?: allOffline.firstOrNull { repo.isModelInstalled(it.modelId) }
+          ?: error("Chưa có mô hình giọng offline nào được tải để nghe thử.")
+        val modelSpec = ModelCatalog.findModel(voice.modelId)?.takeIf { it.isAvailable }
+          ?: error("Mô hình giọng offline chưa sẵn sàng.")
+        repo.ensureEngineDependencies(voice.modelId)
+        val paths = repo.resolvePaths(voice.modelId) ?: error("Thiếu tệp mô hình.")
+        val params = currentSettings.synthesisParams.copy(
+          speakerId = voice.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
+          voicePresetKey = voice.presetKey ?: currentSettings.synthesisParams.voicePresetKey,
+        )
+        val outFile = File(dir, "dict_preview_${System.currentTimeMillis()}.wav")
+        val output = inferenceExecutor.synthesizeToWav(
+          text = clean,
+          model = modelSpec,
+          paths = paths,
+          params = params,
+          backendPreference = currentSettings.accelerationBackend,
+          outputWavFile = outFile,
+          streamToSpeaker = false,
+          pronunciationRules = emptyList(),
+        )
+        player.playFile(output.wavFile.absolutePath, clean, voice.name)
+      }.onFailure { err ->
+        onError(err.message ?: "Không thể nghe thử quy tắc.")
+      }
     }
   }
 }

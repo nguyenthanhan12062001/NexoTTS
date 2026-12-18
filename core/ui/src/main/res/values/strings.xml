@@ -404,4 +404,62 @@
     <string name="clone_rename_title">Rename cloned voice</string>
     <string name="clone_renamed_notice">Renamed voice to "%1$s"</string>
     <string name="cd_rename_clone">Rename cloned voice</string>
+
+    <!-- v2.3 Core Upgrades: Pause Tags, Loudness, SRT, Clone Pro, Dialogue, Reader v2, Queue, Dict I/O -->
+    <string name="studio_tag_pause_short">[nghỉ 0.5s]</string>
+    <string name="studio_tag_pause_long">[nghỉ 1s]</string>
+    <string name="control_normalize_loudness">Normalize loudness (RMS / Peak)</string>
+    <string name="control_normalize_loudness_desc">Balances speech volume evenly and prevents harsh peaks across sentences or speakers.</string>
+    <string name="action_export_srt">Export .SRT</string>
+    <string name="studio_srt_exported">Exported subtitles (.srt) successfully</string>
+    <string name="studio_dialogue_pill">Script</string>
+
+    <string name="title_dialogue_script">Multi-Speaker Script</string>
+    <string name="dialogue_subtitle">Assign different offline voices to each role &amp; export WAV + SRT</string>
+    <string name="dialogue_title_label">Episode / Script title</string>
+    <string name="dialogue_title_placeholder">e.g. Podcast Episode 01</string>
+    <string name="dialogue_editor_label">Dialogue script ([Speaker]: text)</string>
+    <string name="dialogue_editor_hint">[Host]: Hello everyone!\n[Guest]: Great to be here.</string>
+    <string name="dialogue_cast_header">Speaker voice cast</string>
+    <string name="dialogue_no_offline_voices">Install at least one offline voice model first.</string>
+    <string name="dialogue_no_speakers">Add lines starting with [Speaker]: to detect roles.</string>
+    <string name="dialogue_turn_pause">Pause between turns</string>
+    <string name="dialogue_generate_cta">Synthesize Dialogue (WAV + SRT)</string>
+    <string name="dialogue_saved_notice">Dialogue saved to Library (WAV + SRT)</string>
+    <string name="dialogue_pick_voice_title">Choose voice for "%1$s"</string>
+
+    <string name="clone_import_json_cta">Import voice</string>
+    <string name="clone_export_json_cd">Backup cloned voice (.json)</string>
+    <string name="clone_exported_notice">Backed up voice "%1$s"</string>
+    <string name="clone_imported_notice">Imported cloned voice "%1$s"</string>
+    <string name="clone_quality_analyzing">Analyzing sample audio quality…</string>
+    <string name="clone_quality_good">Good sample quality</string>
+    <string name="clone_quality_fair">Fair sample quality</string>
+    <string name="clone_quality_poor">Low sample quality</string>
+    <string name="clone_quality_metrics">Active speech %1$.1fs · SNR %2$.0f dB</string>
+    <string name="clone_extra_samples_title">Extra samples for higher fidelity (%1$d/3)</string>
+    <string name="clone_extra_samples_hint">Add 1–3 extra recordings of the same speaker to average embeddings and stabilize timbre.</string>
+    <string name="clone_extra_samples_add">Add extra sample</string>
+
+    <string name="reader_bookshelf_title">Bookshelf (%1$d)</string>
+    <string name="reader_bookmark_add">Bookmark this chunk</string>
+    <string name="reader_bookmark_remove">Remove bookmark</string>
+    <string name="reader_bookmarks_label">Bookmarks</string>
+    <string name="reader_bookmark_chip">Chunk #%1$d</string>
+    <string name="reader_export_audiobook">Export Audiobook (WAV + SRT)</string>
+    <string name="reader_export_audiobook_progress">Rendering audiobook: %1$d / %2$d chunks…</string>
+    <string name="reader_export_audiobook_done">Audiobook saved to Library (WAV + SRT)</string>
+
+    <string name="library_play_all">Play all</string>
+    <string name="library_queue_badge">%1$d/%2$d</string>
+    <string name="cd_previous_track">Previous track</string>
+    <string name="cd_next_track">Next track</string>
+    <string name="cd_playback_speed">Playback speed</string>
+
+    <string name="dict_import_cta">Import</string>
+    <string name="dict_export_cta">Export</string>
+    <string name="dict_preview_cd">Listen to pronunciation</string>
+    <string name="dict_exported_notice">Exported %1$d pronunciation rules</string>
+    <string name="dict_imported_notice">Imported %1$d pronunciation rules</string>
+    <string name="dict_import_empty_notice">No valid pronunciation rules found in file</string>
 </resources>

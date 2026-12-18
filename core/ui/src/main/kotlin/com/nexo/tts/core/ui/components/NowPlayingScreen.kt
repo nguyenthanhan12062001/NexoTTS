@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.nexo.tts.core.nativetts.PlaybackUiState
 import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
+import java.util.Locale
 import kotlin.math.roundToLong
 
 @Composable
@@ -57,6 +60,9 @@ fun NowPlayingScreen(
   onSeekTo: (Long) -> Unit,
   onDismissPlayer: () -> Unit,
   onNavigateBack: () -> Unit,
+  onPrevious: (() -> Unit)? = null,
+  onNext: (() -> Unit)? = null,
+  onChangeSpeed: ((Float) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -93,7 +99,11 @@ fun NowPlayingScreen(
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
           }
           Text(
-            text = stringResource(R.string.title_now_playing),
+            text = if (playback.queueSize > 1) {
+              "${stringResource(R.string.title_now_playing)} · ${stringResource(R.string.library_queue_badge, playback.queueIndex + 1, playback.queueSize)}"
+            } else {
+              stringResource(R.string.title_now_playing)
+            },
             style = MaterialTheme.typography.titleMedium,
           )
           IconButton(
@@ -207,9 +217,23 @@ fun NowPlayingScreen(
           Spacer(Modifier.height(24.dp))
 
           Row(
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
+            if (playback.queueSize > 1 && onPrevious != null) {
+              IconButton(
+                onClick = onPrevious,
+                enabled = playback.hasPrevious,
+                modifier = Modifier.testTag("now_playing_prev"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.SkipPrevious,
+                  contentDescription = stringResource(R.string.cd_previous_track),
+                  modifier = Modifier.size(30.dp),
+                )
+              }
+            }
+
             IconButton(
               onClick = { onSeekTo((playback.positionMs - 10_000L).coerceAtLeast(0L)) },
               enabled = playback.durationMs > 0L,
@@ -254,6 +278,45 @@ fun NowPlayingScreen(
                 imageVector = Icons.Filled.Forward10,
                 contentDescription = stringResource(R.string.cd_forward_10s),
                 modifier = Modifier.size(30.dp),
+              )
+            }
+
+            if (playback.queueSize > 1 && onNext != null) {
+              IconButton(
+                onClick = onNext,
+                enabled = playback.hasNext,
+                modifier = Modifier.testTag("now_playing_next"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.SkipNext,
+                  contentDescription = stringResource(R.string.cd_next_track),
+                  modifier = Modifier.size(30.dp),
+                )
+              }
+            }
+          }
+
+          if (onChangeSpeed != null) {
+            Spacer(Modifier.height(16.dp))
+            val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerHigh,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(999.dp))
+                .clickable {
+                  val nextIdx = speeds.indexOfFirst { it > playback.playbackSpeed + 0.05f }
+                  onChangeSpeed(if (nextIdx >= 0) speeds[nextIdx] else speeds.first())
+                }
+                .testTag("now_playing_speed_button"),
+            ) {
+              Text(
+                text = String.format(Locale.US, "%.2gx", playback.playbackSpeed),
+                style = NexoMonoTextStyle,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
               )
             }
           }

@@ -35,13 +35,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -87,6 +92,8 @@ import com.nexo.tts.core.model.CloneTuningPreset
 import com.nexo.tts.core.model.ModelInstallStatus
 import com.nexo.tts.core.model.VieNeuDialect
 import com.nexo.tts.core.model.VoiceProfile
+import com.nexo.tts.core.nativetts.AudioSampleQualityReport
+import com.nexo.tts.core.nativetts.SampleQualityGrade
 import com.nexo.tts.core.nativetts.VoiceRecorderState
 import com.nexo.tts.core.nativetts.VoiceSampleRecorder
 import com.nexo.tts.core.ui.R
@@ -138,6 +145,7 @@ fun VoiceCloningScreen(
   var wasEnrolling by remember { mutableStateOf(false) }
 
   var selectedAudio by remember { mutableStateOf<SelectedAudioMeta?>(null) }
+  var extraAudioSamples by remember { mutableStateOf<List<SelectedAudioMeta>>(emptyList()) }
   var voiceName by remember { mutableStateOf("") }
   var selectedGender by remember { mutableStateOf("Nữ") }
   var selectedDialect by remember { mutableStateOf(VieNeuDialect.AUTO) }
@@ -155,6 +163,7 @@ fun VoiceCloningScreen(
   var trimEndSec by remember { mutableStateOf(0f) }
   var renamingVoice by remember { mutableStateOf<VoiceProfile?>(null) }
   var renameDraft by remember { mutableStateOf("") }
+  var pendingExportVoice by remember { mutableStateOf<VoiceProfile?>(null) }
 
   val recorder = remember { VoiceSampleRecorder() }
   val recorderState by recorder.state.collectAsStateWithLifecycle()
@@ -230,15 +239,56 @@ fun VoiceCloningScreen(
     }
   }
 
+  val extraAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null && extraAudioSamples.size < 3) {
+      val meta = inspectAudioMeta(context, uri)
+      if (extraAudioSamples.none { it.uri == uri }) {
+        extraAudioSamples = extraAudioSamples + meta
+      }
+    }
+  }
+
+  val exportedNoticeTemplate = stringResource(R.string.clone_exported_notice)
+  val importedNoticeTemplate = stringResource(R.string.clone_imported_notice)
+
+  val exportCloneLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.CreateDocument("application/json"),
+  ) { uri ->
+    val target = pendingExportVoice
+    pendingExportVoice = null
+    if (uri != null && target != null) {
+      viewModel.exportClonedVoice(target, uri, exportedNoticeTemplate)
+    }
+  }
+
+  val importCloneLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) {
+      viewModel.importClonedVoice(uri, importedNoticeTemplate)
+    }
+  }
+
+  LaunchedEffect(selectedAudio?.uri, trimStartSec, trimEndSec) {
+    val cur = selectedAudio
+    if (cur == null) {
+      viewModel.clearSampleQualityReport()
+    } else {
+      viewModel.analyzeSampleQuality(cur.uri, trimStartSec, trimEndSec)
+    }
+  }
+
   // Keep inspectedCloneId valid and auto-switch to Voices tab after enrolling a new clone
   LaunchedEffect(state.isEnrollingVoice, state.clonedVoices, state.selectedVoice.id) {
     if (wasEnrolling && !state.isEnrollingVoice && state.selectedVoice.isCloned) {
       inspectedCloneId = state.selectedVoice.id
       activeTab = CloneWorkspaceTab.VOICES
       selectedAudio = null
+      extraAudioSamples = emptyList()
       voiceName = ""
       trimStartSec = 0f
       trimEndSec = 0f
+      viewModel.clearSampleQualityReport()
     }
     wasEnrolling = state.isEnrollingVoice
 
@@ -299,7 +349,18 @@ fun VoiceCloningScreen(
           Text(
             text = stringResource(R.string.title_voice_cloning),
             style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f),
           )
+          OutlinedButton(
+            onClick = { importCloneLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            modifier = Modifier
+              .heightIn(min = 42.dp)
+              .testTag("clone_import_json_button"),
+          ) {
+            Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.clone_import_json_cta), maxLines = 1)
+          }
         }
 
         // Dedicated 2-tab workspace switch
@@ -385,6 +446,10 @@ fun VoiceCloningScreen(
                   inspectedId = inspectedClone.id,
                   activeStudioVoiceId = state.selectedVoice.id,
                   onSelectClone = { inspectedCloneId = it.id },
+                  onExportClone = { target ->
+                    pendingExportVoice = target
+                    exportCloneLauncher.launch(viewModel.suggestedClonedVoiceExportFileName(target))
+                  },
                   onRenameClone = { target ->
                     renamingVoice = target
                     renameDraft = stripCloneSuffix(target.name)
@@ -415,6 +480,10 @@ fun VoiceCloningScreen(
                 inspectedId = inspectedClone?.id,
                 activeStudioVoiceId = state.selectedVoice.id,
                 onSelectClone = { inspectedCloneId = it.id },
+                onExportClone = { target ->
+                  pendingExportVoice = target
+                  exportCloneLauncher.launch(viewModel.suggestedClonedVoiceExportFileName(target))
+                },
                 onRenameClone = { target ->
                   renamingVoice = target
                   renameDraft = stripCloneSuffix(target.name)
@@ -444,6 +513,9 @@ fun VoiceCloningScreen(
           CloneWorkspaceTab.CREATE -> {
             CreateCloneTabContent(
               selectedAudio = selectedAudio,
+              extraAudioSamples = extraAudioSamples,
+              sampleQualityReport = state.sampleQualityReport,
+              isAnalyzingSample = state.isAnalyzingSample,
               recorderState = recorderState,
               isPreviewPlaying = state.playback.isPlaying,
               trimStartSec = trimStartSec,
@@ -457,6 +529,10 @@ fun VoiceCloningScreen(
               turboInstalled = turboInstalled,
               isEnrollingVoice = state.isEnrollingVoice,
               onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+              onAddExtraSample = { extraAudioPicker.launch(arrayOf("audio/*")) },
+              onRemoveExtraSample = { target ->
+                extraAudioSamples = extraAudioSamples.filterNot { it.uri == target.uri }
+              },
               onToggleMicRecord = onToggleMicRecord,
               onTrimRangeChange = { start, end ->
                 trimStartSec = start
@@ -482,7 +558,9 @@ fun VoiceCloningScreen(
               onToggleDenoise = { enableDenoise = it },
               onClearSelection = {
                 viewModel.stopPlayback()
+                viewModel.clearSampleQualityReport()
                 selectedAudio = null
+                extraAudioSamples = emptyList()
                 trimStartSec = 0f
                 trimEndSec = 0f
               },
@@ -499,6 +577,7 @@ fun VoiceCloningScreen(
                   dialect = selectedDialect,
                   trimStartSec = trimStartSec,
                   trimEndSec = trimEndSec,
+                  extraAudioUris = extraAudioSamples.map { it.uri },
                 )
               },
             )
@@ -552,6 +631,7 @@ private fun SavedClonedVoicesList(
   inspectedId: String?,
   activeStudioVoiceId: String,
   onSelectClone: (VoiceProfile) -> Unit,
+  onExportClone: (VoiceProfile) -> Unit,
   onRenameClone: (VoiceProfile) -> Unit,
   onDeleteClone: (VoiceProfile) -> Unit,
   modifier: Modifier = Modifier,
@@ -630,6 +710,16 @@ private fun SavedClonedVoicesList(
             )
           }
           IconButton(
+            onClick = { onExportClone(voice) },
+            modifier = Modifier.testTag("clone_export_${voice.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.FileDownload,
+              contentDescription = stringResource(R.string.clone_export_json_cd),
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+          IconButton(
             onClick = { onRenameClone(voice) },
             modifier = Modifier.testTag("clone_rename_${voice.id}"),
           ) {
@@ -658,6 +748,9 @@ private fun SavedClonedVoicesList(
 @Composable
 private fun CreateCloneTabContent(
   selectedAudio: SelectedAudioMeta?,
+  extraAudioSamples: List<SelectedAudioMeta>,
+  sampleQualityReport: AudioSampleQualityReport?,
+  isAnalyzingSample: Boolean,
   recorderState: VoiceRecorderState,
   isPreviewPlaying: Boolean,
   trimStartSec: Float,
@@ -671,6 +764,8 @@ private fun CreateCloneTabContent(
   turboInstalled: Boolean,
   isEnrollingVoice: Boolean,
   onPickAudio: () -> Unit,
+  onAddExtraSample: () -> Unit,
+  onRemoveExtraSample: (SelectedAudioMeta) -> Unit,
   onToggleMicRecord: () -> Unit,
   onTrimRangeChange: (Float, Float) -> Unit,
   onTogglePreviewSegment: (SelectedAudioMeta) -> Unit,
@@ -939,6 +1034,143 @@ private fun CreateCloneTabContent(
                     if (isPreviewPlaying) R.string.clone_trim_preview_stop else R.string.clone_trim_preview_play,
                   ),
                 )
+              }
+            }
+          }
+        }
+
+        // Real-time DSP Sample Quality Meter
+        if (isAnalyzingSample) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.clone_quality_analyzing),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        } else if (sampleQualityReport != null) {
+          val (badgeColor, titleRes) = when (sampleQualityReport.grade) {
+            SampleQualityGrade.GOOD -> LocalNexoColors.current.success to R.string.clone_quality_good
+            SampleQualityGrade.FAIR -> MaterialTheme.colorScheme.tertiary to R.string.clone_quality_fair
+            SampleQualityGrade.POOR -> MaterialTheme.colorScheme.error to R.string.clone_quality_poor
+          }
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = badgeColor.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("clone_sample_quality_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = if (sampleQualityReport.grade == SampleQualityGrade.GOOD) {
+                    Icons.Filled.CheckCircle
+                  } else {
+                    Icons.Filled.WarningAmber
+                  },
+                  contentDescription = null,
+                  tint = badgeColor,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = stringResource(titleRes),
+                  style = MaterialTheme.typography.labelLarge,
+                  color = badgeColor,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+              Text(
+                text = stringResource(
+                  R.string.clone_quality_metrics,
+                  sampleQualityReport.activeSpeechSec,
+                  sampleQualityReport.estimatedSnrDb,
+                ),
+                style = NexoMonoTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              sampleQualityReport.warnings.forEach { warn ->
+                Text(
+                  text = "• $warn",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+
+        // Multi-sample embedding averaging (up to 3 extra samples)
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.clone_extra_samples_title, extraAudioSamples.size),
+              style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+              text = stringResource(R.string.clone_extra_samples_hint),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            extraAudioSamples.forEach { extra ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.AudioFile,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = extra.displayName,
+                  style = MaterialTheme.typography.bodySmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { onRemoveExtraSample(extra) }) {
+                  Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.action_delete),
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+            }
+            if (extraAudioSamples.size < 3) {
+              OutlinedButton(
+                onClick = onAddExtraSample,
+                enabled = !isEnrollingVoice,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 44.dp)
+                  .testTag("clone_add_extra_sample_button"),
+              ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.clone_extra_samples_add))
               }
             }
           }

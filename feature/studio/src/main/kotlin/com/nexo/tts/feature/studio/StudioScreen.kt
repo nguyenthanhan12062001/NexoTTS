@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -135,6 +137,7 @@ fun StudioScreen(
   onOpenPronunciationDict: () -> Unit,
   onOpenDocumentReader: () -> Unit = {},
   onOpenVoiceCloning: () -> Unit = {},
+  onOpenDialogueScript: () -> Unit = {},
   onOpenNowPlaying: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -224,6 +227,7 @@ fun StudioScreen(
             hasUpdateBadge = hasUpdateBadge,
             clonedCount = state.clonedVoices.size,
             onOpenVoiceCloning = onOpenVoiceCloning,
+            onOpenDialogueScript = onOpenDialogueScript,
             onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
             onOpenSettings = onOpenSettings,
           )
@@ -330,6 +334,7 @@ fun StudioScreen(
               hasUpdateBadge = hasUpdateBadge,
               clonedCount = state.clonedVoices.size,
               onOpenVoiceCloning = onOpenVoiceCloning,
+              onOpenDialogueScript = onOpenDialogueScript,
               onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
               onOpenSettings = onOpenSettings,
             )
@@ -451,6 +456,7 @@ private fun StudioHeaderBar(
   hasUpdateBadge: Boolean,
   clonedCount: Int,
   onOpenVoiceCloning: () -> Unit,
+  onOpenDialogueScript: () -> Unit,
   onToggleOnlineMode: () -> Unit,
   onOpenSettings: () -> Unit,
 ) {
@@ -471,8 +477,18 @@ private fun StudioHeaderBar(
     }
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+      IconButton(
+        onClick = onOpenDialogueScript,
+        modifier = Modifier.testTag("studio_header_dialogue_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Forum,
+          contentDescription = stringResource(R.string.title_dialogue_script),
+          tint = MaterialTheme.colorScheme.primary,
+        )
+      }
       Surface(
         modifier = Modifier
           .minimumInteractiveComponentSize()
@@ -715,14 +731,14 @@ private fun StudioEditorCard(
         }
       }
 
-      if (!state.selectedVoice.isOnline &&
-        state.selectedVoice.engine in setOf(
+      if (!state.selectedVoice.isOnline) {
+        val isVieNeu = state.selectedVoice.engine in setOf(
           EngineType.VIENEU_NANO,
           EngineType.VIENEU_TURBO_ONNX,
           EngineType.VIENEU_TURBO,
         )
-      ) {
         StudioVieNeuQuickTagsBar(
+          includeVieNeuEmotionTags = isVieNeu,
           onInsertToken = { token ->
             val current = state.text
             val sep = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
@@ -816,14 +832,19 @@ private fun StudioEditorCard(
 
 @Composable
 private fun StudioVieNeuQuickTagsBar(
+  includeVieNeuEmotionTags: Boolean,
   onInsertToken: (String) -> Unit,
 ) {
-  val tags = listOf(
-    R.string.studio_tag_laugh to "[cười]",
-    R.string.studio_tag_sigh to "[thở dài]",
-    R.string.studio_tag_throat to "[hắng giọng]",
-    R.string.studio_tag_en to "<en></en>",
-  )
+  val tags = buildList {
+    add(R.string.studio_tag_pause_short to "[nghỉ 0.5s]")
+    add(R.string.studio_tag_pause_long to "[nghỉ 1s]")
+    if (includeVieNeuEmotionTags) {
+      add(R.string.studio_tag_laugh to "[cười]")
+      add(R.string.studio_tag_sigh to "[thở dài]")
+      add(R.string.studio_tag_throat to "[hắng giọng]")
+      add(R.string.studio_tag_en to "<en></en>")
+    }
+  }
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -1132,6 +1153,44 @@ private fun StudioVoiceControlsCard(
                 modifier = Modifier.testTag("studio_stream_while_generating_switch"),
               )
             }
+
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable {
+                  viewModel.onUpdateParams(
+                    state.params.copy(normalizeLoudness = !state.params.normalizeLoudness),
+                  )
+                }
+                .padding(vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(
+                modifier = Modifier
+                  .weight(1f)
+                  .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.control_normalize_loudness),
+                  style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                  text = stringResource(R.string.control_normalize_loudness_desc),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = state.params.normalizeLoudness,
+                onCheckedChange = { enabled ->
+                  viewModel.onUpdateParams(state.params.copy(normalizeLoudness = enabled))
+                },
+                modifier = Modifier.testTag("studio_normalize_loudness_switch"),
+              )
+            }
           }
 
           if (state.selectedVoice.engine == EngineType.PIPER) {
@@ -1377,6 +1436,14 @@ private fun StudioAcousticConsolePanel(
 
     is SynthesisState.Success -> {
       val savedLabel = stringResource(R.string.studio_saved_to_library)
+      val srtExportedNotice = stringResource(R.string.studio_srt_exported)
+      val srtExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-subrip"),
+      ) { uri ->
+        if (uri != null) {
+          viewModel.exportLatestSrtToUri(context, uri, srtExportedNotice)
+        }
+      }
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MiniAudioPlayerBar(
           playback = state.playback,
@@ -1399,11 +1466,30 @@ private fun StudioAcousticConsolePanel(
           },
           onOpenFullPlayer = onOpenNowPlaying,
         )
-        Text(
-          text = stringResource(R.string.studio_result_meta, s.backendUsed, s.tokensProcessed, "${s.elapsedMs} ms"),
-          style = NexoMonoTextStyle,
-          color = LocalNexoColors.current.mutedText,
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = stringResource(R.string.studio_result_meta, s.backendUsed, s.tokensProcessed, "${s.elapsedMs} ms"),
+            style = NexoMonoTextStyle,
+            color = LocalNexoColors.current.mutedText,
+            modifier = Modifier.weight(1f),
+          )
+          if (state.hasLastSubtitles) {
+            TextButton(
+              onClick = { srtExporter.launch("nexotts_subtitles.srt") },
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("studio_export_srt_button"),
+            ) {
+              Icon(Icons.Filled.Subtitles, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(stringResource(R.string.action_export_srt))
+            }
+          }
+        }
       }
     }
 

@@ -27,6 +27,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class PlaybackTrack(
+  val filePath: String,
+  val title: String,
+  val subtitle: String,
+)
+
 data class PlaybackUiState(
   val isPlaying: Boolean = false,
   val currentFilePath: String? = null,
@@ -34,9 +40,18 @@ data class PlaybackUiState(
   val subtitle: String = "",
   val positionMs: Long = 0L,
   val durationMs: Long = 0L,
+  val queueSize: Int = 0,
+  val queueIndex: Int = -1,
+  val playbackSpeed: Float = 1.0f,
 ) {
   val progress: Float
     get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+  val hasNext: Boolean
+    get() = queueSize > 1 && queueIndex in 0 until (queueSize - 1)
+
+  val hasPrevious: Boolean
+    get() = queueSize > 1 && queueIndex > 0
 }
 
 class AudioStreamPlayer {
@@ -49,6 +64,9 @@ class AudioStreamPlayer {
   private var tickerJob: Job? = null
   private var streamTrack: AudioTrack? = null
   private var streamSampleRate = 0
+  private var activeQueue: List<PlaybackTrack> = emptyList()
+  private var activeQueueIndex: Int = -1
+  private var currentPlaybackSpeed: Float = 1.0f
   @Volatile
   private var activeWaiter: CancellableContinuation<Boolean>? = null
 
@@ -180,10 +198,62 @@ class AudioStreamPlayer {
   }
 
   fun playFile(filePath: String, title: String, subtitle: String) {
-    stop()
+    activeQueue = listOf(PlaybackTrack(filePath, title, subtitle))
+    activeQueueIndex = 0
+    playTrackAtCurrentQueueIndex()
+  }
+
+  fun playQueue(tracks: List<PlaybackTrack>, startIndex: Int = 0) {
+    if (tracks.isEmpty()) return
+    activeQueue = tracks
+    activeQueueIndex = startIndex.coerceIn(0, tracks.lastIndex)
+    playTrackAtCurrentQueueIndex()
+  }
+
+  fun playNext(): Boolean {
+    if (activeQueueIndex + 1 !in activeQueue.indices) return false
+    activeQueueIndex++
+    playTrackAtCurrentQueueIndex()
+    return true
+  }
+
+  fun playPrevious(): Boolean {
+    if (activeQueueIndex - 1 !in activeQueue.indices) return false
+    activeQueueIndex--
+    playTrackAtCurrentQueueIndex()
+    return true
+  }
+
+  fun setPlaybackSpeed(speed: Float) {
+    val clamped = speed.coerceIn(0.5f, 2.5f)
+    currentPlaybackSpeed = clamped
+    val mp = mediaPlayer
+    if (mp != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+      runCatching {
+        val wasPlaying = mp.isPlaying
+        mp.playbackParams = mp.playbackParams.setSpeed(clamped)
+        if (!wasPlaying && mp.isPlaying) {
+          mp.pause()
+        }
+      }
+    }
+    _state.value = _state.value.copy(playbackSpeed = clamped)
+  }
+
+  private fun playTrackAtCurrentQueueIndex() {
+    val track = activeQueue.getOrNull(activeQueueIndex) ?: return
+    val queueSnap = activeQueue
+    val indexSnap = activeQueueIndex
+    stopInternal(clearQueue = false)
     scope.launch {
-      val file = File(filePath)
-      if (!file.isFile) return@launch
+      val file = File(track.filePath)
+      if (!file.isFile) {
+        if (indexSnap + 1 in queueSnap.indices) {
+          activeQueueIndex = indexSnap + 1
+          playTrackAtCurrentQueueIndex()
+        }
+        return@launch
+      }
       val mp = MediaPlayer()
       runCatching {
         mp.setAudioAttributes(
@@ -192,21 +262,32 @@ class AudioStreamPlayer {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         )
-        mp.setDataSource(filePath)
+        mp.setDataSource(track.filePath)
         mp.prepare()
+        if (currentPlaybackSpeed != 1.0f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+          runCatching { mp.playbackParams = mp.playbackParams.setSpeed(currentPlaybackSpeed) }
+        }
         mp.setOnCompletionListener {
-          _state.value = _state.value.copy(isPlaying = false, positionMs = _state.value.durationMs)
           tickerJob?.cancel()
+          if (activeQueueIndex + 1 in activeQueue.indices) {
+            activeQueueIndex++
+            playTrackAtCurrentQueueIndex()
+          } else {
+            _state.value = _state.value.copy(isPlaying = false, positionMs = _state.value.durationMs)
+          }
         }
         mp.start()
         mediaPlayer = mp
         _state.value = PlaybackUiState(
           isPlaying = true,
-          currentFilePath = filePath,
-          title = title,
-          subtitle = subtitle,
+          currentFilePath = track.filePath,
+          title = track.title,
+          subtitle = track.subtitle,
           positionMs = 0L,
           durationMs = mp.duration.toLong().coerceAtLeast(0L),
+          queueSize = queueSnap.size,
+          queueIndex = indexSnap,
+          playbackSpeed = currentPlaybackSpeed,
         )
         startTicker()
       }.onFailure {
@@ -367,6 +448,10 @@ class AudioStreamPlayer {
   }
 
   fun stop() {
+    stopInternal(clearQueue = true)
+  }
+
+  private fun stopInternal(clearQueue: Boolean) {
     tickerJob?.cancel()
     tickerJob = null
     activeWaiter?.let { waiter ->
@@ -380,12 +465,21 @@ class AudioStreamPlayer {
     }
     mediaPlayer = null
     releaseStreamTrack()
-    _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+    if (clearQueue) {
+      activeQueue = emptyList()
+      activeQueueIndex = -1
+    }
+    _state.value = _state.value.copy(
+      isPlaying = false,
+      positionMs = 0L,
+      queueSize = activeQueue.size,
+      queueIndex = activeQueueIndex,
+    )
   }
 
   fun dismiss() {
     stop()
-    _state.value = PlaybackUiState()
+    _state.value = PlaybackUiState(playbackSpeed = currentPlaybackSpeed)
   }
 
   private fun startTicker() {

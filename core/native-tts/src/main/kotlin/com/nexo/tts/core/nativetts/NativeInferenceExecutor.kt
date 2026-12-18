@@ -9,6 +9,8 @@ import com.nexo.tts.core.model.HardwareCapabilities
 import com.nexo.tts.core.model.LocalAccelerationPolicy
 import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.model.PronunciationRuleApplier
+import com.nexo.tts.core.model.SpeechPauseParser
+import com.nexo.tts.core.model.SubtitleCue
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.model.TtsModelSpec
 import com.nexo.tts.core.model.TtsSynthesisParams
@@ -43,6 +45,15 @@ data class NativeSynthesisOutput(
   val sampleRateHz: Int,
   val tokensProcessed: Int,
   val backendUsed: String,
+  val subtitleCues: List<SubtitleCue> = emptyList(),
+)
+
+data class DialogueSynthesisTurn(
+  val speakerLabel: String,
+  val text: String,
+  val model: TtsModelSpec,
+  val paths: ResolvedModelPaths,
+  val params: TtsSynthesisParams,
 )
 
 class NativeInferenceExecutor(private val context: Context) {
@@ -217,6 +228,16 @@ class NativeInferenceExecutor(private val context: Context) {
     return turbo.resolvePresetVoice(presetKey, params.speakerId)
   }
 
+  suspend fun analyzeAudioSampleQuality(
+    audioUri: Uri,
+    trimStartSec: Float = 0f,
+    trimEndSec: Float = 0f,
+  ): AudioSampleQualityReport = withContext(inferenceDispatcher) {
+    val raw = AudioSampleDecoder.decodeToMonoFloat(context, audioUri)
+    val sliced = raw.sliceSeconds(trimStartSec, trimEndSec)
+    AudioPostProcessor.analyzeSampleQuality(sliced)
+  }
+
   suspend fun enrollVieNeuVoice(
     modelDir: File,
     audioUri: Uri,
@@ -228,6 +249,7 @@ class NativeInferenceExecutor(private val context: Context) {
     tuning: ClonedVoiceTuning? = null,
     trimStartSec: Float = 0f,
     trimEndSec: Float = 0f,
+    extraAudioUris: List<Uri> = emptyList(),
   ): ClonedVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
     val decoded = AudioSampleDecoder.decodeAndPreclean(
@@ -237,14 +259,24 @@ class NativeInferenceExecutor(private val context: Context) {
       trimEndSec = trimEndSec,
     )
     val (nano, _) = getOrInitNanoLocked(modelDir, hw.recommendedThreads)
-    val (spk, style) = nano.prepareReference(decoded, denoise = denoise)
+    val (primarySpk, style) = nano.prepareReference(decoded, denoise = denoise)
+    val allSpk = mutableListOf(primarySpk)
+    for (extraUri in extraAudioUris.take(3)) {
+      runCatching {
+        val extraDecoded = AudioSampleDecoder.decodeAndPreclean(context = context, uri = extraUri)
+        val (extraSpk, _) = nano.prepareReference(extraDecoded, denoise = denoise)
+        allSpk += extraSpk
+      }
+    }
+    val mergedSpk = VieNeuVoiceStore.averageEmbeddings(allSpk)
+    val sampleSuffix = if (allSpk.size > 1) " · ${allSpk.size} mẫu" else ""
     VieNeuVoiceStore.saveClonedVoice(
       cloningDir = cloningDir,
       name = voiceName,
       gender = gender,
-      speakerEmb = spk,
+      speakerEmb = mergedSpk,
       styleTokens = style,
-      description = if (denoise) "Voice Cloning · Denoise" else "Voice Cloning · Offline",
+      description = (if (denoise) "Voice Cloning · Denoise" else "Voice Cloning · Offline") + sampleSuffix,
       dialect = dialect,
       tuning = tuning,
     )
@@ -262,6 +294,7 @@ class NativeInferenceExecutor(private val context: Context) {
     tuning: ClonedVoiceTuning? = null,
     trimStartSec: Float = 0f,
     trimEndSec: Float = 0f,
+    extraAudioUris: List<Uri> = emptyList(),
   ): ClonedTurboVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
     val decoded = AudioSampleDecoder.decodeAndPreclean(
@@ -272,14 +305,24 @@ class NativeInferenceExecutor(private val context: Context) {
       trimEndSec = trimEndSec,
     )
     val (turbo, _) = getOrInitTurboLocked(modelDir, hw.recommendedThreads)
-    val (spk, codes) = turbo.prepareReference(decoded, denoise = denoise, useRefCodes = true)
+    val (primarySpk, codes) = turbo.prepareReference(decoded, denoise = denoise, useRefCodes = true)
+    val allSpk = mutableListOf(primarySpk)
+    for (extraUri in extraAudioUris.take(3)) {
+      runCatching {
+        val extraDecoded = AudioSampleDecoder.decodeAndPreclean(context = context, uri = extraUri, maxSeconds = 12f)
+        val (extraSpk, _) = turbo.prepareReference(extraDecoded, denoise = denoise, useRefCodes = false)
+        allSpk += extraSpk
+      }
+    }
+    val mergedSpk = VieNeuVoiceStore.averageEmbeddings(allSpk)
+    val sampleSuffix = if (allSpk.size > 1) " · ${allSpk.size} mẫu" else ""
     VieNeuVoiceStore.saveClonedTurboVoice(
       cloningDir = cloningDir,
       name = voiceName,
       gender = gender,
-      speakerEmb = spk,
+      speakerEmb = mergedSpk,
       codes = codes.orEmpty(),
-      description = if (denoise) "Turbo 48kHz · Cloning + Denoise" else "Turbo 48kHz · Voice Cloning",
+      description = (if (denoise) "Turbo 48kHz · Cloning + Denoise" else "Turbo 48kHz · Voice Cloning") + sampleSuffix,
       refText = refText,
       dialect = dialect,
       tuning = tuning,
@@ -364,27 +407,50 @@ class NativeInferenceExecutor(private val context: Context) {
       null
     }
 
-    val turboPlan = if (isTurbo) {
-      VieNeuChunker.normalizeToChunksWithGaps(effectiveText, maxChars = 160)
-    } else {
-      null
-    }
+    val pauseSegments = SpeechPauseParser.parse(effectiveText)
     val turboGaps = ArrayList<VieNeuGapType?>()
-    val chunks = if (turboPlan != null) {
-      turboPlan.chunks.mapIndexedNotNull { idx, rawChunk ->
-        val prepared = turboPhonemizer?.phonemizeChunk(rawChunk, params.vieNeuDialect)
-          ?: SeaViNormalizer.normalize(rawChunk)
-        prepared.trim().takeIf { it.isNotEmpty() }?.let {
-          turboGaps.add(turboPlan.gaps.getOrNull(idx))
-          com.nexo.tts.core.model.TextChunk(
-            index = idx,
-            text = it,
-            estimatedTokens = TextChunker.estimateTextTokens(rawChunk),
-          )
+    val explicitPauseAfterChunkMs = ArrayList<Int>()
+    val displayTexts = ArrayList<String>()
+    val chunks = ArrayList<com.nexo.tts.core.model.TextChunk>()
+
+    for (seg in pauseSegments) {
+      if (seg.text.isBlank()) {
+        if (explicitPauseAfterChunkMs.isNotEmpty() && seg.pauseAfterMs > 0) {
+          explicitPauseAfterChunkMs[explicitPauseAfterChunkMs.lastIndex] += seg.pauseAfterMs
+        }
+        continue
+      }
+      if (isTurbo) {
+        val turboPlan = VieNeuChunker.normalizeToChunksWithGaps(seg.text, maxChars = 160)
+        val startIdx = chunks.size
+        turboPlan.chunks.forEachIndexed { idx, rawChunk ->
+          val prepared = turboPhonemizer?.phonemizeChunk(rawChunk, params.vieNeuDialect)
+            ?: SeaViNormalizer.normalize(rawChunk)
+          prepared.trim().takeIf { it.isNotEmpty() }?.let {
+            turboGaps.add(turboPlan.gaps.getOrNull(idx))
+            explicitPauseAfterChunkMs.add(0)
+            displayTexts.add(rawChunk)
+            chunks.add(
+              com.nexo.tts.core.model.TextChunk(
+                index = chunks.size,
+                text = it,
+                estimatedTokens = TextChunker.estimateTextTokens(rawChunk),
+              ),
+            )
+          }
+        }
+        if (chunks.size > startIdx && seg.pauseAfterMs > 0) {
+          explicitPauseAfterChunkMs[explicitPauseAfterChunkMs.lastIndex] = seg.pauseAfterMs
+        }
+      } else {
+        val segChunks = TextChunker.splitIntoChunks(seg.text, languageCode = model.languageCode)
+        segChunks.forEachIndexed { idx, ch ->
+          turboGaps.add(null)
+          explicitPauseAfterChunkMs.add(if (idx == segChunks.lastIndex) seg.pauseAfterMs else 0)
+          displayTexts.add(ch.text)
+          chunks.add(ch.copy(index = chunks.size))
         }
       }
-    } else {
-      TextChunker.splitIntoChunks(effectiveText, languageCode = model.languageCode)
     }
     if (chunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
@@ -455,16 +521,20 @@ class NativeInferenceExecutor(private val context: Context) {
     var totalTokens = 0
     var cancelled = false
     var prevTurboPcm: FloatArray? = null
+    val subtitleCues = mutableListOf<SubtitleCue>()
 
     try {
       for ((idx, chunk) in chunks.withIndex()) {
         onProgress(SynthesisProgress(idx, chunks.size, backendLabel))
-        val gapBeforeThisChunkSec = if (isTurbo && idx > 0 && pauseScale > 0f) {
+        val prevExplicitPause = if (idx > 0) explicitPauseAfterChunkMs.getOrElse(idx - 1) { 0 } else 0
+        val gapBeforeThisChunkSec = if (isTurbo && idx > 0 && prevExplicitPause <= 0 && pauseScale > 0f) {
           (turboGaps.getOrNull(idx - 1)?.silenceSec ?: 0.50f) * pauseScale
         } else {
           0f
         }
         var gapEmittedForChunk = false
+        var chunkStartSample = totalSamples
+        var chunkFirstSampleMarked = false
 
         val sink = object : NativeAudioSink {
           override fun onPcmChunk(samples: FloatArray, sampleRate: Int): Boolean {
@@ -475,8 +545,13 @@ class NativeInferenceExecutor(private val context: Context) {
             } else {
               samples
             }
-            val scaled = if (params.volume == 1.0f) speedAdjusted else FloatArray(speedAdjusted.size) { i ->
-              (speedAdjusted[i] * params.volume).coerceIn(-1f, 1f)
+            val leveled = if (params.normalizeLoudness) {
+              AudioPostProcessor.normalizeLoudness(speedAdjusted)
+            } else {
+              speedAdjusted
+            }
+            val scaled = if (params.volume == 1.0f) leveled else FloatArray(leveled.size) { i ->
+              (leveled[i] * params.volume).coerceIn(-1f, 1f)
             }
             if (isTurbo && !gapEmittedForChunk && prevTurboPcm != null && gapBeforeThisChunkSec > 0f) {
               gapEmittedForChunk = true
@@ -489,6 +564,10 @@ class NativeInferenceExecutor(private val context: Context) {
                   audioPlayer.writeStreamingPcm(silence, sampleRate)
                 }
               }
+            }
+            if (!chunkFirstSampleMarked) {
+              chunkStartSample = totalSamples
+              chunkFirstSampleMarked = true
             }
             wavWriter.appendFloatSamples(scaled, sampleRate)
             totalSamples += scaled.size
@@ -534,10 +613,24 @@ class NativeInferenceExecutor(private val context: Context) {
           throw IllegalStateException(NativeTtsBridge.nativeLastError().ifBlank { "Offline TTS synthesis failed." })
         }
 
+        if (chunkFirstSampleMarked && totalSamples > chunkStartSample && detectedSampleRate > 0) {
+          subtitleCues += SubtitleCue(
+            index = subtitleCues.size + 1,
+            startMs = (chunkStartSample * 1000L) / detectedSampleRate,
+            endMs = (totalSamples * 1000L) / detectedSampleRate,
+            text = displayTexts.getOrElse(idx) { chunk.text },
+          )
+        }
         totalTokens += chunk.estimatedTokens
 
-        if (!isTurbo && idx < chunks.lastIndex && params.pauseMs > 0) {
-          val silenceSamples = ((detectedSampleRate * params.pauseMs) / 1000.0).roundToInt()
+        val explicitMs = explicitPauseAfterChunkMs.getOrElse(idx) { 0 }
+        val pauseAfterMs = when {
+          explicitMs > 0 -> explicitMs
+          !isTurbo && idx < chunks.lastIndex && params.pauseMs > 0 -> params.pauseMs
+          else -> 0
+        }
+        if (pauseAfterMs > 0) {
+          val silenceSamples = ((detectedSampleRate * pauseAfterMs) / 1000.0).roundToInt()
           if (silenceSamples > 0) {
             val silence = FloatArray(silenceSamples)
             wavWriter.appendFloatSamples(silence, detectedSampleRate)
@@ -561,6 +654,7 @@ class NativeInferenceExecutor(private val context: Context) {
         sampleRateHz = detectedSampleRate,
         tokensProcessed = totalTokens,
         backendUsed = resolveBackendLabel(),
+        subtitleCues = subtitleCues,
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
@@ -583,8 +677,25 @@ class NativeInferenceExecutor(private val context: Context) {
     audioPlayer: AudioStreamPlayer?,
     onProgress: (SynthesisProgress) -> Unit,
   ): NativeSynthesisOutput {
-    val plan = VieNeuChunker.normalizeToChunksWithGaps(text, maxChars = 140)
-    if (plan.chunks.isEmpty()) {
+    val pauseSegments = SpeechPauseParser.parse(text)
+    val flatChunks = ArrayList<String>()
+    val flatGaps = ArrayList<VieNeuGapType?>()
+    val explicitPauseAfterMs = ArrayList<Int>()
+    for (seg in pauseSegments) {
+      if (seg.text.isBlank()) {
+        if (explicitPauseAfterMs.isNotEmpty() && seg.pauseAfterMs > 0) {
+          explicitPauseAfterMs[explicitPauseAfterMs.lastIndex] += seg.pauseAfterMs
+        }
+        continue
+      }
+      val subPlan = VieNeuChunker.normalizeToChunksWithGaps(seg.text, maxChars = 140)
+      subPlan.chunks.forEachIndexed { idx, ch ->
+        flatChunks.add(ch)
+        flatGaps.add(if (idx < subPlan.gaps.size) subPlan.gaps[idx] else null)
+        explicitPauseAfterMs.add(if (idx == subPlan.chunks.lastIndex) seg.pauseAfterMs else 0)
+      }
+    }
+    if (flatChunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
     }
 
@@ -603,13 +714,14 @@ class NativeInferenceExecutor(private val context: Context) {
     var totalSamples = 0L
     var totalTokens = 0
     var prevChunkWav: FloatArray? = null
+    val subtitleCues = mutableListOf<SubtitleCue>()
 
     try {
-      for ((idx, chunkText) in plan.chunks.withIndex()) {
-        onProgress(SynthesisProgress(idx, plan.chunks.size, backendLabel))
+      for ((idx, chunkText) in flatChunks.withIndex()) {
+        onProgress(SynthesisProgress(idx, flatChunks.size, backendLabel))
         val phones = phonemizer.phonemizeChunk(chunkText, effectiveDialect)
         if (phones.isBlank()) {
-          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
         val rawWav = nano.infer(
@@ -622,38 +734,66 @@ class NativeInferenceExecutor(private val context: Context) {
           seed = params.seed + idx,
         )
         if (rawWav.isEmpty()) {
-          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
 
+        val leveled = if (params.normalizeLoudness) AudioPostProcessor.normalizeLoudness(rawWav) else rawWav
         val scaled = if (params.volume == 1.0f) {
-          rawWav
+          leveled
         } else {
-          FloatArray(rawWav.size) { i -> (rawWav[i] * params.volume).coerceIn(-1f, 1f) }
+          FloatArray(leveled.size) { i -> (leveled[i] * params.volume).coerceIn(-1f, 1f) }
         }
 
         val prev = prevChunkWav
-        if (prev != null && idx - 1 in plan.gaps.indices && pauseScale > 0f) {
-          val basePauseSec = plan.gaps[idx - 1].silenceSec * pauseScale
-          val padCount = VieNeuAudioDsp.pausePadSamples(prev, scaled, sampleRate, basePauseSec)
-          if (padCount > 0) {
-            val silence = FloatArray(padCount)
+        val prevExplicit = if (idx > 0) explicitPauseAfterMs.getOrElse(idx - 1) { 0 } else 0
+        if (prev != null && prevExplicit <= 0 && idx - 1 in flatGaps.indices && pauseScale > 0f) {
+          val gap = flatGaps[idx - 1]
+          if (gap != null) {
+            val basePauseSec = gap.silenceSec * pauseScale
+            val padCount = VieNeuAudioDsp.pausePadSamples(prev, scaled, sampleRate, basePauseSec)
+            if (padCount > 0) {
+              val silence = FloatArray(padCount)
+              wavWriter.appendFloatSamples(silence, sampleRate)
+              totalSamples += padCount
+              if (streamToSpeaker && audioPlayer != null) {
+                audioPlayer.writeStreamingPcm(silence, sampleRate)
+              }
+            }
+          }
+        }
+
+        val cueStartSample = totalSamples
+        wavWriter.appendFloatSamples(scaled, sampleRate)
+        totalSamples += scaled.size
+        if (streamToSpeaker && audioPlayer != null) {
+          audioPlayer.writeStreamingPcm(scaled, sampleRate)
+        }
+        if (sampleRate > 0) {
+          subtitleCues += SubtitleCue(
+            index = subtitleCues.size + 1,
+            startMs = (cueStartSample * 1000L) / sampleRate,
+            endMs = (totalSamples * 1000L) / sampleRate,
+            text = chunkText,
+          )
+        }
+
+        val explicitMs = explicitPauseAfterMs.getOrElse(idx) { 0 }
+        if (explicitMs > 0) {
+          val silCount = ((sampleRate * explicitMs) / 1000.0).roundToInt()
+          if (silCount > 0) {
+            val silence = FloatArray(silCount)
             wavWriter.appendFloatSamples(silence, sampleRate)
-            totalSamples += padCount
+            totalSamples += silCount
             if (streamToSpeaker && audioPlayer != null) {
               audioPlayer.writeStreamingPcm(silence, sampleRate)
             }
           }
         }
 
-        wavWriter.appendFloatSamples(scaled, sampleRate)
-        totalSamples += scaled.size
-        if (streamToSpeaker && audioPlayer != null) {
-          audioPlayer.writeStreamingPcm(scaled, sampleRate)
-        }
         prevChunkWav = scaled
         totalTokens += TextChunker.estimateTextTokens(chunkText)
-        onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+        onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
       }
 
       wavWriter.finish(sampleRate)
@@ -667,6 +807,7 @@ class NativeInferenceExecutor(private val context: Context) {
         sampleRateHz = sampleRate,
         tokensProcessed = totalTokens,
         backendUsed = backendLabel,
+        subtitleCues = subtitleCues,
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
@@ -738,8 +879,25 @@ class NativeInferenceExecutor(private val context: Context) {
     audioPlayer: AudioStreamPlayer?,
     onProgress: (SynthesisProgress) -> Unit,
   ): NativeSynthesisOutput {
-    val plan = VieNeuChunker.normalizeToChunksWithGaps(text, maxChars = 256)
-    if (plan.chunks.isEmpty()) {
+    val pauseSegments = SpeechPauseParser.parse(text)
+    val flatChunks = ArrayList<String>()
+    val flatGaps = ArrayList<VieNeuGapType?>()
+    val explicitPauseAfterMs = ArrayList<Int>()
+    for (seg in pauseSegments) {
+      if (seg.text.isBlank()) {
+        if (explicitPauseAfterMs.isNotEmpty() && seg.pauseAfterMs > 0) {
+          explicitPauseAfterMs[explicitPauseAfterMs.lastIndex] += seg.pauseAfterMs
+        }
+        continue
+      }
+      val subPlan = VieNeuChunker.normalizeToChunksWithGaps(seg.text, maxChars = 256)
+      subPlan.chunks.forEachIndexed { idx, ch ->
+        flatChunks.add(ch)
+        flatGaps.add(if (idx < subPlan.gaps.size) subPlan.gaps[idx] else null)
+        explicitPauseAfterMs.add(if (idx == subPlan.chunks.lastIndex) seg.pauseAfterMs else 0)
+      }
+    }
+    if (flatChunks.isEmpty()) {
       throw IllegalArgumentException("Input text has no readable content.")
     }
 
@@ -759,13 +917,14 @@ class NativeInferenceExecutor(private val context: Context) {
     var totalSamples = 0L
     var totalTokens = 0
     var prevChunkWav: FloatArray? = null
+    val subtitleCues = mutableListOf<SubtitleCue>()
 
     try {
-      for ((idx, chunkText) in plan.chunks.withIndex()) {
-        onProgress(SynthesisProgress(idx, plan.chunks.size, backendLabel))
+      for ((idx, chunkText) in flatChunks.withIndex()) {
+        onProgress(SynthesisProgress(idx, flatChunks.size, backendLabel))
         val phones = phonemizer.phonemizeChunk(chunkText, effectiveDialect)
         if (phones.isBlank()) {
-          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
         val rawWav = turbo.infer(
@@ -780,38 +939,66 @@ class NativeInferenceExecutor(private val context: Context) {
           seed = params.seed + idx,
         )
         if (rawWav.isEmpty()) {
-          onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+          onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
 
+        val leveled = if (params.normalizeLoudness) AudioPostProcessor.normalizeLoudness(rawWav) else rawWav
         val scaled = if (params.volume == 1.0f) {
-          rawWav
+          leveled
         } else {
-          FloatArray(rawWav.size) { i -> (rawWav[i] * params.volume).coerceIn(-1f, 1f) }
+          FloatArray(leveled.size) { i -> (leveled[i] * params.volume).coerceIn(-1f, 1f) }
         }
 
         val prev = prevChunkWav
-        if (prev != null && idx - 1 in plan.gaps.indices && pauseScale > 0f) {
-          val basePauseSec = plan.gaps[idx - 1].silenceSec * pauseScale
-          val padCount = VieNeuAudioDsp.pausePadSamples(prev, scaled, sampleRate, basePauseSec)
-          if (padCount > 0) {
-            val silence = FloatArray(padCount)
+        val prevExplicit = if (idx > 0) explicitPauseAfterMs.getOrElse(idx - 1) { 0 } else 0
+        if (prev != null && prevExplicit <= 0 && idx - 1 in flatGaps.indices && pauseScale > 0f) {
+          val gap = flatGaps[idx - 1]
+          if (gap != null) {
+            val basePauseSec = gap.silenceSec * pauseScale
+            val padCount = VieNeuAudioDsp.pausePadSamples(prev, scaled, sampleRate, basePauseSec)
+            if (padCount > 0) {
+              val silence = FloatArray(padCount)
+              wavWriter.appendFloatSamples(silence, sampleRate)
+              totalSamples += padCount
+              if (streamToSpeaker && audioPlayer != null) {
+                audioPlayer.writeStreamingPcm(silence, sampleRate)
+              }
+            }
+          }
+        }
+
+        val cueStartSample = totalSamples
+        wavWriter.appendFloatSamples(scaled, sampleRate)
+        totalSamples += scaled.size
+        if (streamToSpeaker && audioPlayer != null) {
+          audioPlayer.writeStreamingPcm(scaled, sampleRate)
+        }
+        if (sampleRate > 0) {
+          subtitleCues += SubtitleCue(
+            index = subtitleCues.size + 1,
+            startMs = (cueStartSample * 1000L) / sampleRate,
+            endMs = (totalSamples * 1000L) / sampleRate,
+            text = chunkText,
+          )
+        }
+
+        val explicitMs = explicitPauseAfterMs.getOrElse(idx) { 0 }
+        if (explicitMs > 0) {
+          val silCount = ((sampleRate * explicitMs) / 1000.0).roundToInt()
+          if (silCount > 0) {
+            val silence = FloatArray(silCount)
             wavWriter.appendFloatSamples(silence, sampleRate)
-            totalSamples += padCount
+            totalSamples += silCount
             if (streamToSpeaker && audioPlayer != null) {
               audioPlayer.writeStreamingPcm(silence, sampleRate)
             }
           }
         }
 
-        wavWriter.appendFloatSamples(scaled, sampleRate)
-        totalSamples += scaled.size
-        if (streamToSpeaker && audioPlayer != null) {
-          audioPlayer.writeStreamingPcm(scaled, sampleRate)
-        }
         prevChunkWav = scaled
         totalTokens += TextChunker.estimateTextTokens(chunkText)
-        onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
+        onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
       }
 
       wavWriter.finish(sampleRate)
@@ -825,6 +1012,7 @@ class NativeInferenceExecutor(private val context: Context) {
         sampleRateHz = sampleRate,
         tokensProcessed = totalTokens,
         backendUsed = backendLabel,
+        subtitleCues = subtitleCues,
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
@@ -887,6 +1075,107 @@ class NativeInferenceExecutor(private val context: Context) {
       }
       prevChunkWav = rawWav
       if (!onChunk(rawWav, sampleRate)) break
+    }
+  }
+
+  /**
+   * Synthesizes a multi-speaker dialogue script (mixing any installed offline engines/voices)
+   * into one unified WAV file with normalized loudness, configurable inter-turn pauses, and SRT cues.
+   */
+  suspend fun synthesizeMultiSpeakerScript(
+    turns: List<DialogueSynthesisTurn>,
+    backendPreference: AccelerationBackend,
+    outputWavFile: File,
+    interTurnPauseMs: Int = 450,
+    normalizeLoudness: Boolean = true,
+    pronunciationRules: List<PronunciationRule> = emptyList(),
+    onProgress: (SynthesisProgress) -> Unit = {},
+  ): NativeSynthesisOutput {
+    require(turns.isNotEmpty()) { "Kịch bản không có lời thoại nào." }
+    val targetSampleRate = turns.maxOf { it.model.sampleRateHz }.coerceAtLeast(16_000)
+    val tempFiles = mutableListOf<File>()
+    val wavWriter = WavFileWriter(outputWavFile)
+    var totalSamples = 0L
+    var totalTokens = 0
+    val combinedCues = mutableListOf<SubtitleCue>()
+
+    try {
+      for ((idx, turn) in turns.withIndex()) {
+        val label = "${turn.speakerLabel} (${idx + 1}/${turns.size})"
+        onProgress(SynthesisProgress(idx, turns.size, label))
+        val tmpWav = File.createTempFile("nexo_turn_${idx}_", ".wav", context.cacheDir)
+        tempFiles += tmpWav
+
+        val turnParams = turn.params.copy(normalizeLoudness = normalizeLoudness)
+        val turnOut = synthesizeToWav(
+          text = turn.text,
+          model = turn.model,
+          paths = turn.paths,
+          params = turnParams,
+          backendPreference = backendPreference,
+          outputWavFile = tmpWav,
+          streamToSpeaker = false,
+          audioPlayer = null,
+          pronunciationRules = pronunciationRules,
+        )
+
+        val decoded = AudioSampleDecoder.decodeToMonoFloat(tmpWav)
+        val resampled = AudioPostProcessor.resampleLinear(decoded.samples, decoded.sampleRate, targetSampleRate)
+        val finalSamples = if (normalizeLoudness) {
+          AudioPostProcessor.normalizeLoudness(resampled)
+        } else {
+          resampled
+        }
+        val turnStartSample = totalSamples
+        wavWriter.appendFloatSamples(finalSamples, targetSampleRate)
+        totalSamples += finalSamples.size
+        totalTokens += turnOut.tokensProcessed
+
+        val turnStartMs = (turnStartSample * 1000L) / targetSampleRate
+        val turnEndMs = (totalSamples * 1000L) / targetSampleRate
+        if (turnOut.subtitleCues.isNotEmpty()) {
+          for (cue in turnOut.subtitleCues) {
+            combinedCues += SubtitleCue(
+              index = combinedCues.size + 1,
+              startMs = turnStartMs + cue.startMs,
+              endMs = (turnStartMs + cue.endMs).coerceAtMost(turnEndMs.coerceAtLeast(turnStartMs + 80L)),
+              text = "${turn.speakerLabel}: ${cue.text}",
+            )
+          }
+        } else {
+          combinedCues += SubtitleCue(
+            index = combinedCues.size + 1,
+            startMs = turnStartMs,
+            endMs = turnEndMs,
+            text = "${turn.speakerLabel}: ${SpeechPauseParser.stripPauseTags(turn.text)}",
+          )
+        }
+
+        if (idx < turns.lastIndex && interTurnPauseMs > 0) {
+          val silCount = ((targetSampleRate * interTurnPauseMs) / 1000.0).roundToInt()
+          if (silCount > 0) {
+            wavWriter.appendFloatSamples(FloatArray(silCount), targetSampleRate)
+            totalSamples += silCount
+          }
+        }
+        onProgress(SynthesisProgress(idx + 1, turns.size, label))
+      }
+
+      wavWriter.finish(targetSampleRate)
+      val durationMs = (totalSamples * 1000L) / targetSampleRate
+      return NativeSynthesisOutput(
+        wavFile = outputWavFile,
+        durationMs = durationMs,
+        sampleRateHz = targetSampleRate,
+        tokensProcessed = totalTokens,
+        backendUsed = "Multi-Speaker (${turns.map { it.speakerLabel }.distinct().size} vai)",
+        subtitleCues = combinedCues,
+      )
+    } catch (t: Throwable) {
+      wavWriter.abortAndDelete()
+      throw t
+    } finally {
+      tempFiles.forEach { runCatching { it.delete() } }
     }
   }
 

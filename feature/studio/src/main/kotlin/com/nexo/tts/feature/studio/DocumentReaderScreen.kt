@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,14 +29,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -116,6 +120,7 @@ fun DocumentReaderScreen(
   val finishedNotice = stringResource(R.string.reader_finished_notice)
   val expiredNotice = stringResource(R.string.reader_sleep_expired)
   val defaultEditorTitle = stringResource(R.string.reader_card_title)
+  val audiobookDoneNotice = stringResource(R.string.reader_export_audiobook_done)
   val session = state.documentSession
 
   Scaffold(
@@ -205,6 +210,96 @@ fun DocumentReaderScreen(
           }
         }
 
+        // Multi-document Bookshelf switcher
+        if (state.savedDocuments.size > 1) {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = stringResource(R.string.reader_bookshelf_title, state.savedDocuments.size),
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              state.savedDocuments.forEach { doc ->
+                val active = doc.id == session?.id
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                  border = BorderStroke(
+                    1.dp,
+                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                  ),
+                  modifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .clickable { viewModel.selectSavedDocument(doc.id) }
+                    .testTag("reader_shelf_doc_${doc.id}"),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Text(
+                      text = doc.title.take(22),
+                      style = MaterialTheme.typography.labelMedium,
+                      color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                    )
+                    IconButton(
+                      onClick = { viewModel.deleteSavedDocument(doc.id) },
+                      modifier = Modifier.size(28.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.action_delete),
+                        modifier = Modifier.size(14.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Audiobook Export Progress Card
+        state.audiobookExportProgress?.let { (done, total) ->
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = stringResource(R.string.reader_export_audiobook_progress, done, total.coerceAtLeast(1)),
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+                TextButton(onClick = viewModel::cancelAudiobookExport) {
+                  Text(stringResource(R.string.action_cancel))
+                }
+              }
+              LinearProgressIndicator(
+                progress = { (done.toFloat() / total.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+          }
+        }
+
         if (session == null) {
           Box(
             modifier = Modifier
@@ -272,10 +367,23 @@ fun DocumentReaderScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
               )
+              if (state.audiobookExportProgress == null) {
+                IconButton(
+                  onClick = { viewModel.exportDocumentAsAudiobook(audiobookDoneNotice) },
+                  modifier = Modifier.testTag("reader_export_audiobook_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.LibraryMusic,
+                    contentDescription = stringResource(R.string.reader_export_audiobook),
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
             }
           }
 
-          // Chunk pagination controls
+          // Chunk pagination + Bookmark toggle
+          val isCurrentBookmarked = session.clampedChunkIndex in session.bookmarks
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -291,7 +399,7 @@ fun DocumentReaderScreen(
             Text(
               text = stringResource(R.string.reader_page_counter, session.clampedChunkIndex + 1, session.totalChunks),
               style = NexoMonoTextStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-              modifier = Modifier.padding(horizontal = 18.dp),
+              modifier = Modifier.padding(horizontal = 14.dp),
             )
             IconButton(
               onClick = { viewModel.stepDocumentChunk(+1, finishedNotice) },
@@ -299,6 +407,43 @@ fun DocumentReaderScreen(
               modifier = Modifier.testTag("reader_next_button"),
             ) {
               Icon(Icons.Filled.ChevronRight, contentDescription = stringResource(R.string.reader_next_chunk))
+            }
+            IconButton(
+              onClick = viewModel::toggleCurrentBookmark,
+              modifier = Modifier.testTag("reader_bookmark_toggle"),
+            ) {
+              Icon(
+                imageVector = if (isCurrentBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = stringResource(
+                  if (isCurrentBookmarked) R.string.reader_bookmark_remove else R.string.reader_bookmark_add,
+                ),
+                tint = if (isCurrentBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          // Bookmarks quick-jump bar
+          if (session.bookmarks.isNotEmpty()) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.reader_bookmarks_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              session.bookmarks.forEach { bmIdx ->
+                NexoFilterPill(
+                  label = stringResource(R.string.reader_bookmark_chip, bmIdx + 1),
+                  selected = bmIdx == session.clampedChunkIndex,
+                  onClick = { viewModel.jumpToDocumentChunk(bmIdx, finishedNotice) },
+                  modifier = Modifier.testTag("reader_bookmark_chip_$bmIdx"),
+                )
+              }
             }
           }
 

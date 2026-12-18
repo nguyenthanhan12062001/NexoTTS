@@ -404,4 +404,62 @@
     <string name="clone_rename_title">Đổi tên giọng nhân bản</string>
     <string name="clone_renamed_notice">Đã đổi tên giọng thành "%1$s"</string>
     <string name="cd_rename_clone">Đổi tên giọng nhân bản</string>
+
+    <!-- v2.3 Nâng cấp cốt lõi: Thẻ nghỉ, Chuẩn hóa âm lượng, SRT, Clone Pro, Hội thoại, Reader v2, Queue, Từ điển I/O -->
+    <string name="studio_tag_pause_short">[nghỉ 0.5s]</string>
+    <string name="studio_tag_pause_long">[nghỉ 1s]</string>
+    <string name="control_normalize_loudness">Chuẩn hóa âm lượng (RMS / Peak)</string>
+    <string name="control_normalize_loudness_desc">Cân bằng độ to đồng đều giữa các câu/nhân vật và chống méo tiếng.</string>
+    <string name="action_export_srt">Xuất .SRT</string>
+    <string name="studio_srt_exported">Đã xuất tệp phụ đề (.srt)</string>
+    <string name="studio_dialogue_pill">Hội thoại</string>
+
+    <string name="title_dialogue_script">Kịch bản nhiều nhân vật</string>
+    <string name="dialogue_subtitle">Gán giọng offline cho từng vai &amp; xuất chung WAV + SRT</string>
+    <string name="dialogue_title_label">Tên kịch bản / tập podcast</string>
+    <string name="dialogue_title_placeholder">VD: Podcast Tập 01</string>
+    <string name="dialogue_editor_label">Nội dung hội thoại ([Tên vai]: lời thoại)</string>
+    <string name="dialogue_editor_hint">[MC]: Xin chào các bạn!\n[Khách mời]: Rất vui được tham gia.</string>
+    <string name="dialogue_cast_header">Phân vai giọng đọc</string>
+    <string name="dialogue_no_offline_voices">Vui lòng tải ít nhất một mô hình giọng offline trước.</string>
+    <string name="dialogue_no_speakers">Nhập các dòng bắt đầu bằng [Tên vai]: để tự nhận diện nhân vật.</string>
+    <string name="dialogue_turn_pause">Khoảng nghỉ giữa hai lượt nói</string>
+    <string name="dialogue_generate_cta">Tạo hội thoại (WAV + SRT)</string>
+    <string name="dialogue_saved_notice">Đã lưu hội thoại vào Thư viện (WAV + SRT)</string>
+    <string name="dialogue_pick_voice_title">Chọn giọng cho "%1$s"</string>
+
+    <string name="clone_import_json_cta">Nhập giọng</string>
+    <string name="clone_export_json_cd">Sao lưu giọng nhân bản (.json)</string>
+    <string name="clone_exported_notice">Đã sao lưu giọng "%1$s"</string>
+    <string name="clone_imported_notice">Đã nhập giọng nhân bản "%1$s"</string>
+    <string name="clone_quality_analyzing">Đang đo chất lượng mẫu thu…</string>
+    <string name="clone_quality_good">Chất lượng mẫu tốt</string>
+    <string name="clone_quality_fair">Chất lượng mẫu tạm ổn</string>
+    <string name="clone_quality_poor">Mẫu cần cải thiện</string>
+    <string name="clone_quality_metrics">Lời nói sạch %1$.1fs · SNR %2$.0f dB</string>
+    <string name="clone_extra_samples_title">Thêm mẫu phụ tăng độ giống (%1$d/3)</string>
+    <string name="clone_extra_samples_hint">Thêm 1–3 đoạn thu cùng một người để trung bình hóa đặc trưng giọng và giảm nhiễu.</string>
+    <string name="clone_extra_samples_add">Thêm mẫu phụ</string>
+
+    <string name="reader_bookshelf_title">Kệ sách (%1$d)</string>
+    <string name="reader_bookmark_add">Đánh dấu đoạn này</string>
+    <string name="reader_bookmark_remove">Bỏ đánh dấu đoạn này</string>
+    <string name="reader_bookmarks_label">Đánh dấu trang</string>
+    <string name="reader_bookmark_chip">Đoạn #%1$d</string>
+    <string name="reader_export_audiobook">Xuất Sách nói (WAV + SRT)</string>
+    <string name="reader_export_audiobook_progress">Đang xuất sách nói: %1$d / %2$d đoạn…</string>
+    <string name="reader_export_audiobook_done">Đã lưu Sách nói vào Thư viện (WAV + SRT)</string>
+
+    <string name="library_play_all">Phát tất cả</string>
+    <string name="library_queue_badge">%1$d/%2$d</string>
+    <string name="cd_previous_track">Bài trước</string>
+    <string name="cd_next_track">Bài tiếp theo</string>
+    <string name="cd_playback_speed">Tốc độ phát</string>
+
+    <string name="dict_import_cta">Nhập</string>
+    <string name="dict_export_cta">Xuất</string>
+    <string name="dict_preview_cd">Nghe thử cách đọc</string>
+    <string name="dict_exported_notice">Đã xuất %1$d quy tắc phát âm</string>
+    <string name="dict_imported_notice">Đã nhập %1$d quy tắc phát âm</string>
+    <string name="dict_import_empty_notice">Không tìm thấy quy tắc phát âm hợp lệ trong tệp</string>
 </resources>

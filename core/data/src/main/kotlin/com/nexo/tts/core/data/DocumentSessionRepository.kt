@@ -1,6 +1,7 @@
 package com.nexo.tts.core.data
 
 import android.content.Context
+import com.nexo.tts.core.model.DocumentLibraryStore
 import com.nexo.tts.core.model.DocumentSession
 import com.nexo.tts.core.model.DocumentSourceType
 import com.nexo.tts.core.model.TextChunker
@@ -19,16 +20,45 @@ import kotlinx.serialization.json.Json
 class DocumentSessionRepository(private val context: Context) {
   private val json = Json { ignoreUnknownKeys = true }
   private val mutex = Mutex()
-  private val sessionFile = File(context.filesDir, "reader_session.json")
+  private val legacySessionFile = File(context.filesDir, "reader_session.json")
+  private val libraryFile = File(context.filesDir, "reader_library.json")
 
-  private val _session = MutableStateFlow(loadInitialSession())
+  private val initialStore = loadInitialStore()
+  private val _documents = MutableStateFlow(initialStore.documents)
+  val documents: StateFlow<List<DocumentSession>> = _documents.asStateFlow()
+
+  private val _session = MutableStateFlow(resolveActive(initialStore))
   val session: StateFlow<DocumentSession?> = _session.asStateFlow()
 
-  private fun loadInitialSession(): DocumentSession? {
-    if (!sessionFile.isFile) return null
-    return runCatching {
-      json.decodeFromString<DocumentSession>(sessionFile.readText())
-    }.getOrNull()?.takeIf { it.chunks.isNotEmpty() }
+  private fun loadInitialStore(): DocumentLibraryStore {
+    if (libraryFile.isFile) {
+      val parsed = runCatching {
+        json.decodeFromString<DocumentLibraryStore>(libraryFile.readText())
+      }.getOrNull()
+      if (parsed != null) {
+        val valid = parsed.documents.filter { it.chunks.isNotEmpty() }
+          .sortedByDescending { it.updatedAtEpochMs }
+        return DocumentLibraryStore(
+          activeDocumentId = parsed.activeDocumentId?.takeIf { id -> valid.any { it.id == id } }
+            ?: valid.firstOrNull()?.id,
+          documents = valid,
+        )
+      }
+    }
+    if (legacySessionFile.isFile) {
+      val legacy = runCatching {
+        json.decodeFromString<DocumentSession>(legacySessionFile.readText())
+      }.getOrNull()?.takeIf { it.chunks.isNotEmpty() }
+      if (legacy != null) {
+        return DocumentLibraryStore(activeDocumentId = legacy.id, documents = listOf(legacy))
+      }
+    }
+    return DocumentLibraryStore()
+  }
+
+  private fun resolveActive(store: DocumentLibraryStore): DocumentSession? {
+    val activeId = store.activeDocumentId ?: return store.documents.firstOrNull()
+    return store.documents.firstOrNull { it.id == activeId } ?: store.documents.firstOrNull()
   }
 
   suspend fun openDocument(
@@ -45,12 +75,31 @@ class DocumentSessionRepository(private val context: Context) {
       chunks = chunks,
       currentChunkIndex = 0,
       updatedAtEpochMs = System.currentTimeMillis(),
+      bookmarks = emptyList(),
     )
     mutex.withLock {
-      writeLocked(newSession)
-      _session.value = newSession
+      val updatedList = (listOf(newSession) + _documents.value.filterNot { it.id == newSession.id })
+        .take(MAX_SAVED_DOCUMENTS)
+      persistLocked(DocumentLibraryStore(activeDocumentId = newSession.id, documents = updatedList))
     }
     newSession
+  }
+
+  suspend fun selectDocument(id: String) = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      val target = _documents.value.firstOrNull { it.id == id } ?: return@withLock
+      val bumped = target.copy(updatedAtEpochMs = System.currentTimeMillis())
+      val updatedList = listOf(bumped) + _documents.value.filterNot { it.id == id }
+      persistLocked(DocumentLibraryStore(activeDocumentId = bumped.id, documents = updatedList))
+    }
+  }
+
+  suspend fun deleteDocument(id: String) = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      val remaining = _documents.value.filterNot { it.id == id }
+      val nextActive = if (_session.value?.id == id) remaining.firstOrNull()?.id else _session.value?.id
+      persistLocked(DocumentLibraryStore(activeDocumentId = nextActive, documents = remaining))
+    }
   }
 
   suspend fun updateChunkIndex(index: Int) = withContext(Dispatchers.IO) {
@@ -63,30 +112,49 @@ class DocumentSessionRepository(private val context: Context) {
         currentChunkIndex = clamped,
         updatedAtEpochMs = System.currentTimeMillis(),
       )
-      writeLocked(updated)
-      _session.value = updated
+      val updatedList = _documents.value.map { if (it.id == updated.id) updated else it }
+      persistLocked(DocumentLibraryStore(activeDocumentId = updated.id, documents = updatedList))
+    }
+  }
+
+  suspend fun toggleBookmark(chunkIndex: Int): Boolean = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      val current = _session.value ?: return@withLock false
+      if (current.chunks.isEmpty()) return@withLock false
+      val clamped = chunkIndex.coerceIn(0, current.chunks.lastIndex)
+      val exists = clamped in current.bookmarks
+      val nextBookmarks = if (exists) {
+        current.bookmarks - clamped
+      } else {
+        (current.bookmarks + clamped).distinct().sorted()
+      }
+      val updated = current.copy(
+        bookmarks = nextBookmarks,
+        updatedAtEpochMs = System.currentTimeMillis(),
+      )
+      val updatedList = _documents.value.map { if (it.id == updated.id) updated else it }
+      persistLocked(DocumentLibraryStore(activeDocumentId = updated.id, documents = updatedList))
+      !exists
     }
   }
 
   suspend fun clearSession() = withContext(Dispatchers.IO) {
-    mutex.withLock {
-      runCatching { sessionFile.delete() }
-      _session.value = null
-    }
+    val activeId = _session.value?.id ?: return@withContext
+    deleteDocument(activeId)
   }
 
-  private fun writeLocked(session: DocumentSession) {
-    val temp = File(sessionFile.parentFile, "${sessionFile.name}.tmp")
-    temp.writeText(json.encodeToString(session))
-    if (!temp.renameTo(sessionFile)) {
-      sessionFile.writeText(temp.readText())
+  private fun persistLocked(store: DocumentLibraryStore) {
+    val temp = File(libraryFile.parentFile, "${libraryFile.name}.tmp")
+    temp.writeText(json.encodeToString(store))
+    if (!temp.renameTo(libraryFile)) {
+      libraryFile.writeText(temp.readText())
       temp.delete()
     }
+    _documents.value = store.documents
+    _session.value = resolveActive(store)
   }
 
   private fun buildReaderChunks(rawText: String): List<String> {
-    // Keep reader segments cleanly split without normalizing away abbreviations prematurely
-    // so custom pronunciation rules & VieNeu normalization apply fresh per chunk.
     val cleaned = TextChunker.cleanForSpeech(rawText)
     if (cleaned.isEmpty()) return emptyList()
     return TextChunker.splitIntoChunks(
@@ -94,5 +162,9 @@ class DocumentSessionRepository(private val context: Context) {
       maxCharsPerChunk = 280,
       languageCode = "raw",
     ).map { it.text }.filter { it.isNotBlank() }
+  }
+
+  companion object {
+    private const val MAX_SAVED_DOCUMENTS = 20
   }
 }

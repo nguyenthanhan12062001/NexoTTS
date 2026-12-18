@@ -5,6 +5,7 @@ import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
+import android.speech.tts.Voice
 import com.example.NexoTtsApplication
 import com.nexo.tts.core.data.ModelCatalog
 import com.nexo.tts.core.model.EngineType
@@ -12,6 +13,7 @@ import com.nexo.tts.core.model.LocalAccelerationPolicy
 import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.model.VieNeuDialect
+import com.nexo.tts.core.model.VoiceProfile
 import com.nexo.tts.core.nativetts.NativeAudioSink
 import com.nexo.tts.core.nativetts.NativeTtsBridge
 import com.nexo.tts.core.nativetts.SeaG2pPhonemizer
@@ -44,11 +46,70 @@ class NexoSystemTtsService : TextToSpeechService() {
   override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int =
     onIsLanguageAvailable(lang, country, variant)
 
+  override fun onGetVoices(): List<Voice> {
+    val app = applicationContext as? NexoTtsApplication ?: return emptyList()
+    val container = app.container
+    val installedOffline = (ModelCatalog.allVoices() + container.modelRepository.listClonedVoices())
+      .filter { !it.isOnline && container.modelRepository.isModelInstalled(it.modelId) }
+    return installedOffline.map { vp ->
+      val loc = when (vp.languageCode.lowercase(Locale.ROOT)) {
+        "en", "eng" -> Locale.US
+        else -> Locale("vi", "VN")
+      }
+      Voice(
+        vp.id,
+        loc,
+        Voice.QUALITY_HIGH,
+        Voice.LATENCY_NORMAL,
+        false,
+        emptySet(),
+      )
+    }
+  }
+
+  override fun onIsValidVoiceName(voiceName: String?): Int {
+    if (voiceName.isNullOrBlank()) return TextToSpeech.ERROR
+    val app = applicationContext as? NexoTtsApplication ?: return TextToSpeech.ERROR
+    val container = app.container
+    val exists = (ModelCatalog.allVoices() + container.modelRepository.listClonedVoices())
+      .any { !it.isOnline && it.id == voiceName && container.modelRepository.isModelInstalled(it.modelId) }
+    return if (exists) TextToSpeech.SUCCESS else TextToSpeech.ERROR
+  }
+
   override fun onStop() {
     stopped = true
     NativeTtsBridge.nativeCancel()
     val app = applicationContext as? NexoTtsApplication
     app?.container?.inferenceExecutor?.cancelCurrent()
+  }
+
+  private fun resolveVoiceForRequest(
+    request: SynthesisRequest,
+    selectedVoiceId: String,
+    installedOffline: List<VoiceProfile>,
+  ): VoiceProfile? {
+    if (installedOffline.isEmpty()) return null
+    val requestedVoiceName = request.voiceName
+    if (!requestedVoiceName.isNullOrBlank()) {
+      installedOffline.firstOrNull { it.id == requestedVoiceName }?.let { return it }
+    }
+    val reqLang = request.language?.lowercase(Locale.ROOT).orEmpty()
+    val wantsEn = reqLang == "eng" || reqLang == "en"
+    val wantsVi = reqLang == "vie" || reqLang == "vi"
+    val selected = installedOffline.firstOrNull { it.id == selectedVoiceId }
+    if (selected != null) {
+      val selIsEn = selected.languageCode.equals("en", ignoreCase = true)
+      if ((!wantsEn && !wantsVi) || (wantsEn && selIsEn) || (wantsVi && !selIsEn)) {
+        return selected
+      }
+    }
+    if (wantsEn) {
+      installedOffline.firstOrNull { it.languageCode.equals("en", ignoreCase = true) }?.let { return it }
+    }
+    if (wantsVi) {
+      installedOffline.firstOrNull { it.languageCode.equals("vi", ignoreCase = true) }?.let { return it }
+    }
+    return selected ?: installedOffline.firstOrNull()
   }
 
   override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
@@ -63,10 +124,9 @@ class NexoSystemTtsService : TextToSpeechService() {
     val app = applicationContext as NexoTtsApplication
     val container = app.container
     val settings = runBlocking { container.settingsRepository.settings.first() }
-    val allOffline = (ModelCatalog.allVoices() + container.modelRepository.listClonedVoices())
-      .filter { !it.isOnline }
-    val voice = allOffline.firstOrNull { it.id == settings.selectedVoiceId }
-      ?: allOffline.firstOrNull { container.modelRepository.isModelInstalled(it.modelId) }
+    val installedOffline = (ModelCatalog.allVoices() + container.modelRepository.listClonedVoices())
+      .filter { !it.isOnline && container.modelRepository.isModelInstalled(it.modelId) }
+    val voice = resolveVoiceForRequest(request, settings.selectedVoiceId, installedOffline)
 
     if (voice == null) {
       callback.error()
@@ -88,17 +148,36 @@ class NexoSystemTtsService : TextToSpeechService() {
     if (modelSpec.engine == EngineType.VIENEU_NANO || modelSpec.engine == EngineType.VIENEU_TURBO_ONNX) {
       val rate = modelSpec.sampleRateHz
       callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
-      val runtimeDialect = if (settings.synthesisParams.vieNeuDialect != VieNeuDialect.AUTO) {
-        settings.synthesisParams.vieNeuDialect
-      } else {
-        voice.dialect
+      val savedTuning = voice.cloneTuning
+      val runtimeDialect = when {
+        savedTuning != null -> savedTuning.dialect
+        settings.synthesisParams.vieNeuDialect != VieNeuDialect.AUTO -> settings.synthesisParams.vieNeuDialect
+        else -> voice.dialect
       }
-      val runtimeParams = settings.synthesisParams.copy(
-        speed = speed,
-        speakerId = voice.speakerId,
-        voicePresetKey = voice.presetKey ?: settings.synthesisParams.voicePresetKey,
-        vieNeuDialect = runtimeDialect,
-      )
+      val runtimeParams = if (savedTuning != null) {
+        settings.synthesisParams.copy(
+          speed = speed,
+          steps = savedTuning.steps,
+          cfg = savedTuning.cfg,
+          sway = savedTuning.sway,
+          noiseScale = savedTuning.noiseScale,
+          speakerId = voice.speakerId,
+          voicePresetKey = voice.presetKey ?: settings.synthesisParams.voicePresetKey,
+          vieNeuDialect = runtimeDialect,
+          seed = savedTuning.seed,
+          turboTopK = savedTuning.topK,
+          turboTopP = savedTuning.topP,
+          turboRepetitionPenalty = savedTuning.repetitionPenalty,
+          turboUseRefCodes = savedTuning.useRefCodes,
+        )
+      } else {
+        settings.synthesisParams.copy(
+          speed = speed,
+          speakerId = voice.speakerId,
+          voicePresetKey = voice.presetKey ?: settings.synthesisParams.voicePresetKey,
+          vieNeuDialect = runtimeDialect,
+        )
+      }
       val res = runCatching {
         runBlocking {
           val sink: (FloatArray, Int) -> Boolean = { samples, _ ->
@@ -165,6 +244,7 @@ class NexoSystemTtsService : TextToSpeechService() {
       numThreads = hw.recommendedThreads,
       useGpu = useGpu,
       noiseScale = settings.synthesisParams.noiseScale,
+      noiseScaleW = settings.synthesisParams.noiseScaleW,
     ) || (useGpu && NativeTtsBridge.nativeInitModel(
       engineKind = NativeTtsBridge.engineOrdinal(modelSpec.engine),
       modelDir = paths.modelDir.absolutePath,
@@ -177,6 +257,7 @@ class NexoSystemTtsService : TextToSpeechService() {
       numThreads = hw.recommendedThreads,
       useGpu = false,
       noiseScale = settings.synthesisParams.noiseScale,
+      noiseScaleW = settings.synthesisParams.noiseScaleW,
     ))
 
     if (!initialized) {

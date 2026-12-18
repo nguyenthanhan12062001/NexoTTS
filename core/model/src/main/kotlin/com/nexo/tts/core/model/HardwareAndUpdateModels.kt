@@ -87,6 +87,7 @@ data class AudioLibraryItem(
   val isOnline: Boolean,
   val engine: EngineType,
   val tokensUsed: Int = 0,
+  val srtFilePath: String? = null,
 )
 
 data class AppVersionInfo(

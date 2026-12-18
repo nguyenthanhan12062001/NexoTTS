@@ -376,6 +376,37 @@ class ModelRepository(private val context: Context) {
     com.nexo.tts.core.nativetts.VieNeuVoiceStore.deleteClonedVoice(voiceCloningRefDir(), voiceId)
   }
 
+  fun suggestedClonedVoiceExportFileName(voiceId: String, displayName: String): String {
+    val src = com.nexo.tts.core.nativetts.VieNeuVoiceStore.findClonedVoiceFile(voiceCloningRefDir(), voiceId)
+    val suffix = if (src?.name?.endsWith(com.nexo.tts.core.nativetts.VieNeuVoiceStore.TURBO_CLONE_FILE_SUFFIX) == true) {
+      com.nexo.tts.core.nativetts.VieNeuVoiceStore.TURBO_CLONE_FILE_SUFFIX
+    } else {
+      com.nexo.tts.core.nativetts.VieNeuVoiceStore.CLONE_FILE_SUFFIX
+    }
+    val safeName = displayName.trim().replace(Regex("""[^\p{L}\p{N}_-]+"""), "_").take(36).ifBlank { "nexo_voice" }
+    return "$safeName$suffix"
+  }
+
+  suspend fun exportClonedVoiceToUri(voiceId: String, destUri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    runCatching {
+      val src = com.nexo.tts.core.nativetts.VieNeuVoiceStore.findClonedVoiceFile(voiceCloningRefDir(), voiceId)
+        ?: error("Không tìm thấy tệp giọng clone để sao lưu.")
+      context.contentResolver.openOutputStream(destUri)?.use { out ->
+        src.inputStream().use { input -> input.copyTo(out) }
+      } ?: error("Không thể ghi tệp sao lưu giọng.")
+      src.name
+    }
+  }
+
+  suspend fun importClonedVoiceFromUri(srcUri: Uri): Result<Pair<String, Boolean>> = withContext(Dispatchers.IO) {
+    runCatching {
+      val raw = context.contentResolver.openInputStream(srcUri)?.use { input ->
+        input.bufferedReader(Charsets.UTF_8).readText()
+      } ?: error("Không thể đọc tệp sao lưu giọng.")
+      com.nexo.tts.core.nativetts.VieNeuVoiceStore.importClonedVoiceJson(voiceCloningRefDir(), raw).getOrThrow()
+    }
+  }
+
   private fun queryDisplayName(uri: Uri): String? {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
       if (cursor.moveToFirst()) {
