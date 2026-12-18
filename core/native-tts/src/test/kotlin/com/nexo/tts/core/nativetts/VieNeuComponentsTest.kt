@@ -497,6 +497,77 @@ class VieNeuComponentsTest {
     }
   }
 
+  @Test
+  fun `vieNeuVoiceStore renames Nano and Turbo cloned voices and rejects blank names`() {
+    val dir = File(System.getProperty("java.io.tmpdir"), "nexo_rename_store_${System.nanoTime()}")
+    try {
+      val spk = FloatArray(VieNeuVoiceStore.SPEAKER_EMB_DIM) { 0.1f }
+      val style = FloatArray(VieNeuVoiceStore.STYLE_LEN * VieNeuVoiceStore.STYLE_DIM) { 0.05f }
+
+      val nanoSaved = VieNeuVoiceStore.saveClonedVoice(
+        cloningDir = dir,
+        name = "Giọng Cũ Nano",
+        gender = "Nữ",
+        speakerEmb = spk,
+        styleTokens = style,
+      )
+      val turboSaved = VieNeuVoiceStore.saveClonedTurboVoice(
+        cloningDir = dir,
+        name = "Giọng Cũ Turbo",
+        gender = "Nam",
+        speakerEmb = spk,
+        codes = listOf(IntArray(16) { it }),
+      )
+
+      assertFalse(VieNeuVoiceStore.renameClonedVoice(dir, "clone_${nanoSaved.id}", "   "))
+      assertTrue(VieNeuVoiceStore.renameClonedVoice(dir, "clone_${nanoSaved.id}", "  MC Thảo Vy  "))
+      assertEquals("MC Thảo Vy", VieNeuVoiceStore.loadClonedVoice(dir, "clone:${nanoSaved.id}")!!.name)
+
+      assertTrue(VieNeuVoiceStore.renameClonedVoice(dir, "clone_turbo_${turboSaved.id}", "Podcast Minh Khôi"))
+      assertEquals("Podcast Minh Khôi", VieNeuVoiceStore.loadClonedTurboVoice(dir, "clone_turbo:${turboSaved.id}")!!.name)
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `decodedMonoAudio sliceSeconds trims accurately and ignores invalid windows`() {
+    val sr = 1000
+    val samples = FloatArray(5000) { it.toFloat() }
+    val audio = DecodedMonoAudio(samples = samples, sampleRate = sr)
+
+    val sliced = audio.sliceSeconds(startSec = 1.0f, endSec = 3.5f)
+    assertEquals(2500, sliced.samples.size)
+    assertEquals(1000f, sliced.samples.first(), 1e-4f)
+    assertEquals(3499f, sliced.samples.last(), 1e-4f)
+
+    // Invalid range (end <= start) returns original audio untouched
+    val untouched = audio.sliceSeconds(startSec = 3.0f, endSec = 2.0f)
+    assertEquals(5000, untouched.samples.size)
+
+    // Out-of-bounds clamp
+    val clamped = audio.sliceSeconds(startSec = -1.0f, endSec = 9.0f)
+    assertEquals(5000, clamped.samples.size)
+  }
+
+  @Test
+  fun `clonedVoiceTuning preserves default Turbo sampling and seed when loading legacy JSON`() {
+    val legacyJson = """
+      {"preset":"BALANCED","speed":1.05,"steps":12,"cfg":2.2,"sway":-0.4,"noiseScale":0.6,"dialect":"SOUTH"}
+    """.trimIndent()
+    val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    val decoded = json.decodeFromString(ClonedVoiceTuning.serializer(), legacyJson)
+
+    assertEquals(CloneTuningPreset.BALANCED, decoded.preset)
+    assertEquals(1.05f, decoded.speed, 1e-4f)
+    assertEquals(VieNeuDialect.SOUTH, decoded.dialect)
+    assertEquals(25, decoded.topK)
+    assertEquals(0.95f, decoded.topP, 1e-4f)
+    assertEquals(1.2f, decoded.repetitionPenalty, 1e-4f)
+    assertTrue(decoded.useRefCodes)
+    assertEquals(1234L, decoded.seed)
+  }
+
   private fun buildNpyV1Float32(values: FloatArray, shapeTuple: String): ByteArray {
     val rawHeader = "{'descr': '<f4', 'fortran_order': False, 'shape': $shapeTuple, }"
     val padLen = (16 - ((10 + rawHeader.length + 1) % 16)) % 16

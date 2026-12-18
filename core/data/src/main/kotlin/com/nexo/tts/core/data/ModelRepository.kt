@@ -350,6 +350,28 @@ class ModelRepository(private val context: Context) {
     com.nexo.tts.core.nativetts.VieNeuVoiceStore.updateClonedVoiceTuning(voiceCloningRefDir(), voiceId, tuning)
   }
 
+  suspend fun renameClonedVoice(
+    voiceId: String,
+    newName: String,
+  ): Boolean = withContext(Dispatchers.IO) {
+    com.nexo.tts.core.nativetts.VieNeuVoiceStore.renameClonedVoice(voiceCloningRefDir(), voiceId, newName)
+  }
+
+  suspend fun importGgufReferenceJson(uri: Uri): Result<File> = withContext(Dispatchers.IO) {
+    runCatching {
+      val rawName = queryDisplayName(uri) ?: "gguf_ref_${System.currentTimeMillis()}.json"
+      val base = rawName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+      val safeName = if (base.endsWith(".json", ignoreCase = true)) base else "$base.json"
+      val refDir = File(voiceCloningRefDir(), "gguf_refs").apply { mkdirs() }
+      val dest = File(refDir, safeName)
+      context.contentResolver.openInputStream(uri)?.use { input ->
+        dest.outputStream().use { output -> input.copyTo(output) }
+      } ?: error("Không thể đọc tệp tham chiếu JSON đã chọn.")
+      require(dest.length() > 16L) { "Tệp JSON tham chiếu không hợp lệ hoặc quá ngắn." }
+      dest
+    }
+  }
+
   suspend fun deleteClonedVoice(voiceId: String): Boolean = withContext(Dispatchers.IO) {
     com.nexo.tts.core.nativetts.VieNeuVoiceStore.deleteClonedVoice(voiceCloningRefDir(), voiceId)
   }

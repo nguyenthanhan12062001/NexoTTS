@@ -13,6 +13,18 @@ import java.nio.ByteOrder
 import kotlin.math.min
 
 /**
+ * Slices a [DecodedMonoAudio] buffer to `[startSec, endSec]` in seconds.
+ * When `endSec <= startSec`, returns the original buffer unchanged.
+ */
+fun DecodedMonoAudio.sliceSeconds(startSec: Float, endSec: Float): DecodedMonoAudio {
+  if (samples.isEmpty() || sampleRate <= 0 || endSec <= startSec) return this
+  val startIdx = (startSec.coerceAtLeast(0f) * sampleRate).toInt().coerceIn(0, samples.size)
+  val endIdx = (endSec.coerceAtLeast(0f) * sampleRate).toInt().coerceIn(startIdx, samples.size)
+  if (endIdx - startIdx <= 0) return this
+  return DecodedMonoAudio(samples.copyOfRange(startIdx, endIdx), sampleRate)
+}
+
+/**
  * Decodes local audio files or Android content URIs into mono float32 PCM (`DecodedMonoAudio`).
  * Supports fast RIFF WAV decoding and `MediaExtractor` + `MediaCodec` fallback for MP3/M4A/OGG/AAC/FLAC.
  */
@@ -23,13 +35,15 @@ object AudioSampleDecoder {
     context: Context,
     uri: Uri,
     maxSeconds: Float = 32f,
+    trimStartSec: Float = 0f,
+    trimEndSec: Float = 0f,
   ): DecodedMonoAudio {
     val temp = File.createTempFile("nexo_ref_decode_", ".audio", context.cacheDir)
     return try {
       context.contentResolver.openInputStream(uri)?.use { input ->
         temp.outputStream().use { output -> input.copyTo(output) }
       } ?: error("Không thể đọc tệp âm thanh đã chọn.")
-      decodeAndPreclean(temp, maxSeconds)
+      decodeAndPreclean(temp, maxSeconds, trimStartSec, trimEndSec)
     } finally {
       temp.delete()
     }
@@ -38,11 +52,19 @@ object AudioSampleDecoder {
   fun decodeAndPreclean(
     file: File,
     maxSeconds: Float = 32f,
+    trimStartSec: Float = 0f,
+    trimEndSec: Float = 0f,
   ): DecodedMonoAudio {
     require(file.isFile && file.length() > 0L) { "Tệp âm thanh không tồn tại hoặc rỗng." }
-    val raw = tryDecodeWavFast(file, maxSeconds) ?: decodeWithMediaCodec(file, maxSeconds)
-    val trimmed = VieNeuAudioDsp.trimEdgeSilence(raw.samples, raw.sampleRate, topDb = 30f)
-    return DecodedMonoAudio(trimmed, raw.sampleRate)
+    val decodeCap = if (trimEndSec > trimStartSec) maxOf(maxSeconds, trimEndSec + 1f) else maxSeconds
+    val raw = tryDecodeWavFast(file, decodeCap) ?: decodeWithMediaCodec(file, decodeCap)
+    val ranged = if (trimEndSec > trimStartSec + 0.1f) {
+      raw.sliceSeconds(trimStartSec, trimEndSec)
+    } else {
+      raw
+    }
+    val trimmed = VieNeuAudioDsp.trimEdgeSilence(ranged.samples, ranged.sampleRate, topDb = 30f)
+    return DecodedMonoAudio(trimmed, ranged.sampleRate)
   }
 
   private fun tryDecodeWavFast(file: File, maxSeconds: Float): DecodedMonoAudio? {

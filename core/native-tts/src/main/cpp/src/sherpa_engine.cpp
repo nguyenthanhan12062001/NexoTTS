@@ -82,7 +82,7 @@ public:
             ttsCfg.model.vits.tokens = config.tokens_file.c_str();
             ttsCfg.model.vits.data_dir = config.espeak_data_dir.c_str();
             ttsCfg.model.vits.noise_scale = std::clamp(config.noise_scale, 0.05f, 1.5f);
-            ttsCfg.model.vits.noise_scale_w = 0.8f;
+            ttsCfg.model.vits.noise_scale_w = std::clamp(config.noise_scale_w, 0.05f, 1.5f);
             ttsCfg.model.vits.length_scale = 1.0f;
         } else {
             if (!isRegularNonEmptyFile(config.voices_file)) {

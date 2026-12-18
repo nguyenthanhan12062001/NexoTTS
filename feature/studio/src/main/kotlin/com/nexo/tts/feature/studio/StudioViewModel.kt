@@ -1,5 +1,6 @@
 package com.nexo.tts.feature.studio
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -203,6 +204,11 @@ class StudioViewModel(
     sway = tuning.sway,
     noiseScale = tuning.noiseScale,
     vieNeuDialect = tuning.dialect,
+    seed = tuning.seed,
+    turboTopK = tuning.topK,
+    turboTopP = tuning.topP,
+    turboRepetitionPenalty = tuning.repetitionPenalty,
+    turboUseRefCodes = tuning.useRefCodes,
   )
 
   fun onSelectVoice(voice: VoiceProfile) {
@@ -284,6 +290,8 @@ class StudioViewModel(
     targetModelId: String? = null,
     dialect: VieNeuDialect = VieNeuDialect.AUTO,
     refText: String = "",
+    trimStartSec: Float = 0f,
+    trimEndSec: Float = 0f,
   ) {
     val cleanName = voiceName.trim()
     if (cleanName.isEmpty()) return
@@ -332,6 +340,8 @@ class StudioViewModel(
             refText = refText.trim(),
             dialect = dialect,
             tuning = initialTuning,
+            trimStartSec = trimStartSec,
+            trimEndSec = trimEndSec,
           )
           Triple("clone_turbo_${record.id}", "clone_turbo:${record.id}", record.name)
         } else {
@@ -344,6 +354,8 @@ class StudioViewModel(
             cloningDir = modelRepository.voiceCloningRefDir(),
             dialect = dialect,
             tuning = initialTuning,
+            trimStartSec = trimStartSec,
+            trimEndSec = trimEndSec,
           )
           Triple("clone_${record.id}", "clone:${record.id}", record.name)
         }
@@ -361,6 +373,11 @@ class StudioViewModel(
             sway = initialTuning.sway,
             noiseScale = initialTuning.noiseScale,
             vieNeuDialect = initialTuning.dialect,
+            seed = initialTuning.seed,
+            turboTopK = initialTuning.topK,
+            turboTopP = initialTuning.topP,
+            turboRepetitionPenalty = initialTuning.repetitionPenalty,
+            turboUseRefCodes = initialTuning.useRefCodes,
           ),
         )
         snackbarFlow.value = String.format(successTemplate, savedName)
@@ -374,6 +391,75 @@ class StudioViewModel(
         isEnrollingVoiceFlow.value = false
       }
     }
+  }
+
+  fun renameClonedVoice(
+    voice: VoiceProfile,
+    newName: String,
+    renamedTemplate: String,
+  ) {
+    val clean = newName.trim()
+    if (clean.isEmpty()) return
+    viewModelScope.launch {
+      val ok = modelRepository.renameClonedVoice(voice.id, clean)
+      if (ok) {
+        clonedVoicesFlow.value = modelRepository.listClonedVoices()
+        snackbarFlow.value = String.format(renamedTemplate, clean)
+      }
+    }
+  }
+
+  fun importGgufReferenceJson(uri: Uri, importedTemplate: String) {
+    viewModelScope.launch {
+      modelRepository.importGgufReferenceJson(uri)
+        .onSuccess { file ->
+          settingsRepository.setSynthesisParams(
+            latestSettings.synthesisParams.copy(referenceAudioPath = file.absolutePath),
+          )
+          snackbarFlow.value = String.format(importedTemplate, file.name)
+        }
+        .onFailure { err ->
+          snackbarFlow.value = err.message ?: "Không thể nạp tệp JSON tham chiếu."
+        }
+    }
+  }
+
+  fun clearGgufReferenceJson() {
+    viewModelScope.launch {
+      settingsRepository.setSynthesisParams(
+        latestSettings.synthesisParams.copy(referenceAudioPath = null),
+      )
+    }
+  }
+
+  fun allocateRecordingCacheFile(): File {
+    val recDir = File(cacheDir, "clone_recordings").apply { mkdirs() }
+    return File(recDir, "mic_sample_${System.currentTimeMillis()}.wav")
+  }
+
+  fun previewAudioSampleSegment(
+    context: Context,
+    uri: Uri,
+    startSec: Float,
+    endSec: Float,
+    title: String,
+  ) {
+    audioPlayer.playUriSegment(
+      context = context,
+      uri = uri,
+      startMs = (startSec * 1000f).toLong().coerceAtLeast(0L),
+      endMs = (endSec * 1000f).toLong().coerceAtLeast(0L),
+      title = title,
+      subtitle = "Voice Sample",
+    )
+  }
+
+  fun stopPlayback() {
+    audioPlayer.stop()
+  }
+
+  fun showNotice(message: String) {
+    snackbarFlow.value = message
   }
 
   fun deleteClonedVoice(voice: VoiceProfile) {
@@ -676,6 +762,7 @@ class StudioViewModel(
             speakerId = activeParams.speakerId.coerceIn(0, modelSpec.maxSpeakerId),
             voicePresetKey = activeVoice.presetKey ?: activeParams.voicePresetKey,
           )
+          val shouldStream = clampedParams.streamWhileGenerating && sampleTextOverride == null
           val output = inferenceExecutor.synthesizeToWav(
             text = inputText,
             model = modelSpec,
@@ -683,7 +770,8 @@ class StudioViewModel(
             params = clampedParams,
             backendPreference = latestSettings.accelerationBackend,
             outputWavFile = outFile,
-            streamToSpeaker = false,
+            streamToSpeaker = shouldStream,
+            audioPlayer = if (shouldStream) audioPlayer else null,
             pronunciationRules = rules,
             onProgress = { prog ->
               synthesisFlow.value = SynthesisState.Processing(prog.completedChunks, prog.totalChunks, prog.activeBackend)
@@ -701,11 +789,11 @@ class StudioViewModel(
           )
           if (sampleTextOverride == null && latestSettings.completionSoundEnabled) {
             onSpeechGenerationCompleted(activeVoice.name, output.durationMs)
-            if (latestSettings.autoPlayAfterGenerate) {
+            if (!shouldStream && latestSettings.autoPlayAfterGenerate) {
               delay(120L)
             }
           }
-          if (latestSettings.autoPlayAfterGenerate || sampleTextOverride != null) {
+          if (!shouldStream && (latestSettings.autoPlayAfterGenerate || sampleTextOverride != null)) {
             audioPlayer.playFile(output.wavFile.absolutePath, activeVoice.name, output.backendUsed)
           }
         }
@@ -721,7 +809,7 @@ class StudioViewModel(
   fun cancelSynthesis() {
     inferenceExecutor.cancelCurrent()
     activeJob?.cancel()
-    audioPlayer.stopChime()
+    audioPlayer.stop()
     synthesisFlow.value = SynthesisState.Cancelled
   }
 

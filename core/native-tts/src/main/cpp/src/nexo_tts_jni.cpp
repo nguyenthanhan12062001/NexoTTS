@@ -27,6 +27,7 @@ nexo::tts::NativeEngineKind g_cached_kind = nexo::tts::NativeEngineKind::PIPER;
 int g_cached_num_threads = 0;
 bool g_cached_gpu = false;
 float g_cached_noise_scale = 0.667f;
+float g_cached_noise_scale_w = 0.8f;
 ino_t g_cached_inode = 0;
 off_t g_cached_size = 0;
 timespec g_cached_mtime{};
@@ -89,6 +90,7 @@ void clearEngineLocked() {
     g_cached_num_threads = 0;
     g_cached_gpu = false;
     g_cached_noise_scale = 0.667f;
+    g_cached_noise_scale_w = 0.8f;
     g_cached_inode = 0;
     g_cached_size = 0;
     g_cached_mtime = {};
@@ -135,7 +137,8 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     jstring codecFile,
     jint numThreads,
     jboolean useGpu,
-    jfloat noiseScale) {
+    jfloat noiseScale,
+    jfloat noiseScaleW) {
     std::lock_guard<std::mutex> lock(g_engine_mutex);
     setLastError("");
 
@@ -162,12 +165,14 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     const int resolvedThreads = numThreads > 0 ? numThreads : 4;
     const bool resolvedGpu = static_cast<bool>(useGpu);
     const float resolvedNoise = std::clamp(static_cast<float>(noiseScale), 0.05f, 1.5f);
+    const float resolvedNoiseW = std::clamp(static_cast<float>(noiseScaleW), 0.05f, 1.5f);
 
     const bool cacheHit = g_active_engine &&
         g_cached_kind == kind &&
         g_cached_gpu == resolvedGpu &&
         g_cached_num_threads == resolvedThreads &&
         std::fabs(g_cached_noise_scale - resolvedNoise) < 1e-3f &&
+        std::fabs(g_cached_noise_scale_w - resolvedNoiseW) < 1e-3f &&
         g_cached_model_path == path &&
         g_cached_tokens_file == tokensStr &&
         g_cached_lexicon_file == lexiconStr &&
@@ -198,6 +203,7 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     cfg.num_threads = resolvedThreads;
     cfg.use_gpu = resolvedGpu;
     cfg.noise_scale = resolvedNoise;
+    cfg.noise_scale_w = resolvedNoiseW;
 
     std::string err;
     try {
@@ -223,6 +229,7 @@ Java_com_nexo_tts_core_nativetts_NativeTtsBridge_nativeInitModel(
     g_cached_gpu = cfg.use_gpu;
     g_cached_num_threads = cfg.num_threads;
     g_cached_noise_scale = cfg.noise_scale;
+    g_cached_noise_scale_w = cfg.noise_scale_w;
     g_cached_model_path = path;
     g_cached_tokens_file = tokensStr;
     g_cached_lexicon_file = lexiconStr;

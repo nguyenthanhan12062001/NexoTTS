@@ -78,6 +78,11 @@ data class ClonedVoiceTuning(
   val sway: Float = 0.0f,
   val noiseScale: Float = 0.58f,
   val dialect: VieNeuDialect = VieNeuDialect.AUTO,
+  val topK: Int = 25,
+  val topP: Float = 0.95f,
+  val repetitionPenalty: Float = 1.2f,
+  val useRefCodes: Boolean = true,
+  val seed: Long = 1234L,
 ) {
   companion object {
     fun forPreset(
@@ -104,6 +109,10 @@ data class ClonedVoiceTuning(
           sway = 0.0f,
           noiseScale = 0.55f,
           dialect = dialect,
+          topK = 25,
+          topP = 0.95f,
+          repetitionPenalty = 1.2f,
+          useRefCodes = true,
         )
       }
       CloneTuningPreset.BALANCED -> ClonedVoiceTuning(
@@ -114,6 +123,10 @@ data class ClonedVoiceTuning(
         sway = 0.0f,
         noiseScale = 0.667f,
         dialect = dialect,
+        topK = 25,
+        topP = 0.95f,
+        repetitionPenalty = 1.2f,
+        useRefCodes = true,
       )
       CloneTuningPreset.CLEAR_STABLE -> if (engine == EngineType.VIENEU_NANO) {
         ClonedVoiceTuning(
@@ -134,6 +147,10 @@ data class ClonedVoiceTuning(
           sway = 0.0f,
           noiseScale = 0.45f,
           dialect = dialect,
+          topK = 15,
+          topP = 0.90f,
+          repetitionPenalty = 1.25f,
+          useRefCodes = true,
         )
       }
       CloneTuningPreset.CUSTOM -> ClonedVoiceTuning(
@@ -169,6 +186,7 @@ data class TtsSynthesisParams(
   val volume: Float = 1.0f,
   val pauseMs: Int = 220,
   val noiseScale: Float = 0.667f,
+  val noiseScaleW: Float = 0.8f,
   val speakerId: Int = 0,
   val referenceAudioPath: String? = null,
   val voicePresetKey: String? = null,
@@ -176,6 +194,12 @@ data class TtsSynthesisParams(
   val cfg: Float = 3.0f,
   val sway: Float = 0.0f,
   val vieNeuDialect: VieNeuDialect = VieNeuDialect.AUTO,
+  val seed: Long = 1234L,
+  val turboTopK: Int = 25,
+  val turboTopP: Float = 0.95f,
+  val turboRepetitionPenalty: Float = 1.2f,
+  val turboUseRefCodes: Boolean = true,
+  val streamWhileGenerating: Boolean = false,
 )
 
 data class TextChunk(

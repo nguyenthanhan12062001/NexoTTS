@@ -314,7 +314,33 @@ internal fun VoiceCloneTuningPanel(
             onUpdateTuning(tuning.copy(preset = CloneTuningPreset.CUSTOM, noiseScale = it))
           },
         )
+
+        VieNeuTurboAdvancedSamplingSection(
+          topK = tuning.topK,
+          topP = tuning.topP,
+          repetitionPenalty = tuning.repetitionPenalty,
+          useRefCodes = tuning.useRefCodes,
+          onTopKChange = {
+            onUpdateTuning(tuning.copy(preset = CloneTuningPreset.CUSTOM, topK = it))
+          },
+          onTopPChange = {
+            onUpdateTuning(tuning.copy(preset = CloneTuningPreset.CUSTOM, topP = it))
+          },
+          onRepetitionPenaltyChange = {
+            onUpdateTuning(tuning.copy(preset = CloneTuningPreset.CUSTOM, repetitionPenalty = it))
+          },
+          onUseRefCodesChange = {
+            onUpdateTuning(tuning.copy(preset = CloneTuningPreset.CUSTOM, useRefCodes = it))
+          },
+        )
       }
+
+      VieNeuSeedVariationRow(
+        seed = tuning.seed,
+        onSeedChange = { newSeed ->
+          onUpdateTuning(tuning.copy(seed = newSeed))
+        },
+      )
 
       VieNeuDialectSelector(
         selected = tuning.dialect,

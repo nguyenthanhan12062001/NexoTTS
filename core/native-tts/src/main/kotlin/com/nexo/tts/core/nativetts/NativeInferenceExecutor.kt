@@ -226,9 +226,16 @@ class NativeInferenceExecutor(private val context: Context) {
     cloningDir: File,
     dialect: VieNeuDialect = VieNeuDialect.AUTO,
     tuning: ClonedVoiceTuning? = null,
+    trimStartSec: Float = 0f,
+    trimEndSec: Float = 0f,
   ): ClonedVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
-    val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri)
+    val decoded = AudioSampleDecoder.decodeAndPreclean(
+      context = context,
+      uri = audioUri,
+      trimStartSec = trimStartSec,
+      trimEndSec = trimEndSec,
+    )
     val (nano, _) = getOrInitNanoLocked(modelDir, hw.recommendedThreads)
     val (spk, style) = nano.prepareReference(decoded, denoise = denoise)
     VieNeuVoiceStore.saveClonedVoice(
@@ -253,9 +260,17 @@ class NativeInferenceExecutor(private val context: Context) {
     refText: String = "",
     dialect: VieNeuDialect = VieNeuDialect.AUTO,
     tuning: ClonedVoiceTuning? = null,
+    trimStartSec: Float = 0f,
+    trimEndSec: Float = 0f,
   ): ClonedTurboVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
-    val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri, maxSeconds = 12f)
+    val decoded = AudioSampleDecoder.decodeAndPreclean(
+      context = context,
+      uri = audioUri,
+      maxSeconds = 12f,
+      trimStartSec = trimStartSec,
+      trimEndSec = trimEndSec,
+    )
     val (turbo, _) = getOrInitTurboLocked(modelDir, hw.recommendedThreads)
     val (spk, codes) = turbo.prepareReference(decoded, denoise = denoise, useRefCodes = true)
     VieNeuVoiceStore.saveClonedTurboVoice(
@@ -404,6 +419,7 @@ class NativeInferenceExecutor(private val context: Context) {
         numThreads = hw.recommendedThreads,
         useGpu = useGpu,
         noiseScale = params.noiseScale,
+        noiseScaleW = params.noiseScaleW,
       )
     }
 
@@ -535,6 +551,9 @@ class NativeInferenceExecutor(private val context: Context) {
       }
 
       wavWriter.finish(detectedSampleRate)
+      if (streamToSpeaker) {
+        audioPlayer?.finishStreaming()
+      }
       val durationMs = if (detectedSampleRate > 0) (totalSamples * 1000L) / detectedSampleRate else 0L
       NativeSynthesisOutput(
         wavFile = outputWavFile,
@@ -545,6 +564,9 @@ class NativeInferenceExecutor(private val context: Context) {
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
+      if (streamToSpeaker) {
+        audioPlayer?.releaseStreamTrack()
+      }
       if (cancelled) throw InterruptedException("Cancelled")
       throw t
     }
@@ -597,7 +619,7 @@ class NativeInferenceExecutor(private val context: Context) {
           cfg = params.cfg,
           sway = params.sway,
           speed = params.speed,
-          seed = 1234L + idx,
+          seed = params.seed + idx,
         )
         if (rawWav.isEmpty()) {
           onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
@@ -635,6 +657,9 @@ class NativeInferenceExecutor(private val context: Context) {
       }
 
       wavWriter.finish(sampleRate)
+      if (streamToSpeaker) {
+        audioPlayer?.finishStreaming()
+      }
       val durationMs = if (sampleRate > 0) (totalSamples * 1000L) / sampleRate else 0L
       return NativeSynthesisOutput(
         wavFile = outputWavFile,
@@ -645,6 +670,9 @@ class NativeInferenceExecutor(private val context: Context) {
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
+      if (streamToSpeaker) {
+        audioPlayer?.releaseStreamTrack()
+      }
       throw t
     }
   }
@@ -685,7 +713,7 @@ class NativeInferenceExecutor(private val context: Context) {
         cfg = params.cfg,
         sway = params.sway,
         speed = params.speed,
-        seed = 1234L + idx,
+        seed = params.seed + idx,
       )
       if (rawWav.isEmpty()) continue
       val prev = prevChunkWav
@@ -743,9 +771,13 @@ class NativeInferenceExecutor(private val context: Context) {
         val rawWav = turbo.infer(
           phonemes = phones,
           voice = voice,
+          useRefCodes = params.turboUseRefCodes,
           temperature = temperature,
+          topK = params.turboTopK.coerceIn(1, 100),
+          topP = params.turboTopP.coerceIn(0.5f, 1.0f),
+          repetitionPenalty = params.turboRepetitionPenalty.coerceIn(1.0f, 1.6f),
           speed = params.speed,
-          seed = 1234L + idx,
+          seed = params.seed + idx,
         )
         if (rawWav.isEmpty()) {
           onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
@@ -783,6 +815,9 @@ class NativeInferenceExecutor(private val context: Context) {
       }
 
       wavWriter.finish(sampleRate)
+      if (streamToSpeaker) {
+        audioPlayer?.finishStreaming()
+      }
       val durationMs = if (sampleRate > 0) (totalSamples * 1000L) / sampleRate else 0L
       return NativeSynthesisOutput(
         wavFile = outputWavFile,
@@ -793,6 +828,9 @@ class NativeInferenceExecutor(private val context: Context) {
       )
     } catch (t: Throwable) {
       wavWriter.abortAndDelete()
+      if (streamToSpeaker) {
+        audioPlayer?.releaseStreamTrack()
+      }
       throw t
     }
   }
@@ -831,9 +869,13 @@ class NativeInferenceExecutor(private val context: Context) {
       val rawWav = turbo.infer(
         phonemes = phones,
         voice = voice,
+        useRefCodes = params.turboUseRefCodes,
         temperature = temperature,
+        topK = params.turboTopK.coerceIn(1, 100),
+        topP = params.turboTopP.coerceIn(0.5f, 1.0f),
+        repetitionPenalty = params.turboRepetitionPenalty.coerceIn(1.0f, 1.6f),
         speed = params.speed,
-        seed = 1234L + idx,
+        seed = params.seed + idx,
       )
       if (rawWav.isEmpty()) continue
       val prev = prevChunkWav

@@ -367,4 +367,41 @@
     <string name="about_headline">Reimagined Studio\nElevated Voice Craft</string>
     <string name="about_body">Complete offline and cloud voice creation workspace with real-time acoustic waveform feedback, document reading, and local voice cloning.</string>
     <string name="about_version_format">Version %1$s (%2$d)</string>
+
+    <!-- v2.2 Model Capabilities, Recording, Trimming, Rename & Online Beta -->
+    <string name="badge_beta">BETA</string>
+    <string name="online_beta_title">Online Services (Beta)</string>
+    <string name="online_beta_notice">Basic OpenAI and Google Cloud TTS are ready to test. Extended cloud options (more OpenAI voices, gpt-4o-mini-tts style prompts, Google Neural2/SSML/pitch) are scheduled for a future update.</string>
+    <string name="studio_tags_label">Quick cues</string>
+    <string name="studio_tag_laugh">[cười]</string>
+    <string name="studio_tag_sigh">[thở dài]</string>
+    <string name="studio_tag_throat">[hắng giọng]</string>
+    <string name="studio_tag_en">&lt;en&gt;…&lt;/en&gt;</string>
+    <string name="control_stream_while_generating">Stream audio while generating</string>
+    <string name="control_stream_while_generating_hint">Play each synthesized chunk immediately instead of waiting for the full file.</string>
+    <string name="control_noise_scale_w">Rhythm variation (Noise W)</string>
+    <string name="control_seed_label">Prosody variation (Seed #%1$d)</string>
+    <string name="control_seed_randomize">New variation</string>
+    <string name="control_turbo_advanced_title">Advanced Turbo sampling</string>
+    <string name="control_turbo_top_k">Top-K sampling</string>
+    <string name="control_turbo_top_p">Top-P (Nucleus)</string>
+    <string name="control_turbo_rep_penalty">Repetition penalty</string>
+    <string name="control_turbo_use_ref_codes">Acoustic reference codes</string>
+    <string name="control_turbo_use_ref_codes_hint">Keeps timbre closer to the sample audio; turn off for freer prosody.</string>
+    <string name="control_gguf_ref_title">GGUF JSON voice reference</string>
+    <string name="control_gguf_ref_none">Using built-in GGUF default voice</string>
+    <string name="control_gguf_ref_pick">Pick .json reference</string>
+    <string name="control_gguf_ref_clear">Clear</string>
+    <string name="control_gguf_ref_imported">Loaded GGUF reference: %1$s</string>
+    <string name="clone_record_cta">Record mic</string>
+    <string name="clone_record_stop_cta">Stop (%1$s)</string>
+    <string name="clone_recording_hint">Speak naturally for 4–8 seconds in a quiet room…</string>
+    <string name="clone_mic_permission_denied">Microphone permission is required to record a voice sample directly.</string>
+    <string name="clone_trim_title">Trim sample segment</string>
+    <string name="clone_trim_range_format">%1$.1fs – %2$.1fs (%3$.1fs)</string>
+    <string name="clone_trim_preview_play">Play segment</string>
+    <string name="clone_trim_preview_stop">Stop preview</string>
+    <string name="clone_rename_title">Rename cloned voice</string>
+    <string name="clone_renamed_notice">Renamed voice to "%1$s"</string>
+    <string name="cd_rename_clone">Rename cloned voice</string>
 </resources>

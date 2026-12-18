@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +72,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -152,6 +154,15 @@ fun StudioScreen(
     if (uri != null) {
       viewModel.importDocumentFromUri(uri)
     }
+  }
+  val ggufRefImportedTemplate = stringResource(R.string.control_gguf_ref_imported)
+  val ggufJsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) {
+      viewModel.importGgufReferenceJson(uri, ggufRefImportedTemplate)
+    }
+  }
+  val openGgufJsonPicker: () -> Unit = {
+    ggufJsonPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
   }
 
   LaunchedEffect(state.snackbarMessage) {
@@ -287,6 +298,7 @@ fun StudioScreen(
                 onToggleExpanded = { controlsExpanded = !controlsExpanded },
                 onOpenPronunciationDict = onOpenPronunciationDict,
                 onOpenVoiceCloning = onOpenVoiceCloning,
+                onPickGgufReferenceJson = openGgufJsonPicker,
               )
               StudioAcousticConsolePanel(
                 state = state,
@@ -354,6 +366,7 @@ fun StudioScreen(
               onToggleExpanded = { controlsExpanded = !controlsExpanded },
               onOpenPronunciationDict = onOpenPronunciationDict,
               onOpenVoiceCloning = onOpenVoiceCloning,
+              onPickGgufReferenceJson = openGgufJsonPicker,
             )
 
             StudioSynthesisActionSection(
@@ -528,7 +541,11 @@ private fun StudioHeaderBar(
             ) {}
           }
           Text(
-            text = stringResource(if (isOnline) R.string.mode_online else R.string.mode_offline),
+            text = if (isOnline) {
+              "${stringResource(R.string.mode_online)} · ${stringResource(R.string.badge_beta)}"
+            } else {
+              stringResource(R.string.mode_offline)
+            },
             style = MaterialTheme.typography.labelMedium,
             color = if (isOnline) MaterialTheme.colorScheme.primary else nexoColors.success,
             maxLines = 1,
@@ -698,6 +715,22 @@ private fun StudioEditorCard(
         }
       }
 
+      if (!state.selectedVoice.isOnline &&
+        state.selectedVoice.engine in setOf(
+          EngineType.VIENEU_NANO,
+          EngineType.VIENEU_TURBO_ONNX,
+          EngineType.VIENEU_TURBO,
+        )
+      ) {
+        StudioVieNeuQuickTagsBar(
+          onInsertToken = { token ->
+            val current = state.text
+            val sep = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
+            viewModel.onTextChanged("$current$sep$token ")
+          },
+        )
+      }
+
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
       Row(
@@ -776,6 +809,52 @@ private fun StudioEditorCard(
             )
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun StudioVieNeuQuickTagsBar(
+  onInsertToken: (String) -> Unit,
+) {
+  val tags = listOf(
+    R.string.studio_tag_laugh to "[cười]",
+    R.string.studio_tag_sigh to "[thở dài]",
+    R.string.studio_tag_throat to "[hắng giọng]",
+    R.string.studio_tag_en to "<en></en>",
+  )
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState())
+      .padding(horizontal = 12.dp, vertical = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = stringResource(R.string.studio_tags_label),
+      style = MaterialTheme.typography.labelSmall,
+      color = LocalNexoColors.current.mutedText,
+    )
+    tags.forEach { (labelRes, token) ->
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .heightIn(min = 32.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .clickable { onInsertToken(token) }
+          .testTag("studio_quick_tag_${token.replace(Regex("[^a-zA-Z]"), "")}"),
+      ) {
+        Text(
+          text = stringResource(labelRes),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
       }
     }
   }
@@ -924,6 +1003,7 @@ private fun StudioVoiceControlsCard(
   onToggleExpanded: () -> Unit,
   onOpenPronunciationDict: () -> Unit,
   onOpenVoiceCloning: () -> Unit,
+  onPickGgufReferenceJson: () -> Unit,
 ) {
   Surface(
     shape = RoundedCornerShape(16.dp),
@@ -1014,6 +1094,46 @@ private fun StudioVoiceControlsCard(
             )
           }
 
+          if (!state.selectedVoice.isOnline) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable {
+                  viewModel.onUpdateParams(
+                    state.params.copy(streamWhileGenerating = !state.params.streamWhileGenerating),
+                  )
+                }
+                .padding(vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(
+                modifier = Modifier
+                  .weight(1f)
+                  .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.control_stream_while_generating),
+                  style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                  text = stringResource(R.string.control_stream_while_generating_hint),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = state.params.streamWhileGenerating,
+                onCheckedChange = { enabled ->
+                  viewModel.onUpdateParams(state.params.copy(streamWhileGenerating = enabled))
+                },
+                modifier = Modifier.testTag("studio_stream_while_generating_switch"),
+              )
+            }
+          }
+
           if (state.selectedVoice.engine == EngineType.PIPER) {
             VoiceParameterSliderRow(
               label = stringResource(R.string.control_noise_scale),
@@ -1022,6 +1142,14 @@ private fun StudioVoiceControlsCard(
               valueRange = 0.1f..1.0f,
               step = 0.05f,
               onValueChange = { viewModel.onUpdateParams(state.params.copy(noiseScale = it)) },
+            )
+            VoiceParameterSliderRow(
+              label = stringResource(R.string.control_noise_scale_w),
+              valueText = String.format(Locale.US, "%.2f", state.params.noiseScaleW),
+              value = state.params.noiseScaleW,
+              valueRange = 0.1f..1.2f,
+              step = 0.05f,
+              onValueChange = { viewModel.onUpdateParams(state.params.copy(noiseScaleW = it)) },
             )
           }
 
@@ -1086,17 +1214,11 @@ private fun StudioVoiceControlsCard(
               )
             }
             EngineType.VIENEU_TURBO -> {
-              VieNeuDialectSelector(
-                selected = state.params.vieNeuDialect,
-                onSelect = { viewModel.onUpdateParams(state.params.copy(vieNeuDialect = it)) },
-              )
-              VoiceParameterSliderRow(
-                label = stringResource(R.string.control_noise_scale),
-                valueText = String.format(Locale.US, "%.2f", state.params.noiseScale),
-                value = state.params.noiseScale,
-                valueRange = 0.1f..1.0f,
-                step = 0.05f,
-                onValueChange = { viewModel.onUpdateParams(state.params.copy(noiseScale = it)) },
+              VieNeuGgufControls(
+                params = state.params,
+                onUpdateParams = viewModel::onUpdateParams,
+                onPickGgufReferenceJson = onPickGgufReferenceJson,
+                onClearGgufReferenceJson = viewModel::clearGgufReferenceJson,
               )
             }
             else -> Unit
@@ -1188,6 +1310,11 @@ private fun StudioVoiceControlsCard(
                       speakerId = state.selectedVoice.speakerId,
                       voicePresetKey = state.selectedVoice.presetKey,
                       vieNeuDialect = savedTuning.dialect,
+                      seed = savedTuning.seed,
+                      turboTopK = savedTuning.topK,
+                      turboTopP = savedTuning.topP,
+                      turboRepetitionPenalty = savedTuning.repetitionPenalty,
+                      turboUseRefCodes = savedTuning.useRefCodes,
                     )
                   } else {
                     TtsSynthesisParams(

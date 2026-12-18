@@ -98,6 +98,87 @@ class AudioStreamPlayer {
     streamSampleRate = 0
   }
 
+  fun finishStreaming() {
+    val trackToRelease = synchronized(this) {
+      val t = streamTrack
+      streamTrack = null
+      streamSampleRate = 0
+      t
+    } ?: return
+    scope.launch {
+      runCatching {
+        trackToRelease.stop()
+        delay(180)
+        trackToRelease.release()
+      }
+    }
+  }
+
+  fun playUriSegment(
+    context: Context,
+    uri: android.net.Uri,
+    startMs: Long = 0L,
+    endMs: Long = 0L,
+    title: String,
+    subtitle: String,
+  ) {
+    stop()
+    scope.launch {
+      val mp = MediaPlayer()
+      runCatching {
+        mp.setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        )
+        mp.setDataSource(context, uri)
+        mp.prepare()
+        val totalMs = mp.duration.toLong().coerceAtLeast(0L)
+        val clampedStart = startMs.coerceIn(0L, totalMs)
+        val clampedEnd = if (endMs > clampedStart) endMs.coerceAtMost(totalMs) else totalMs
+        if (clampedStart > 0L) {
+          mp.seekTo(clampedStart.toInt())
+        }
+        mp.setOnCompletionListener {
+          _state.value = _state.value.copy(isPlaying = false, positionMs = _state.value.durationMs)
+          tickerJob?.cancel()
+        }
+        mp.start()
+        mediaPlayer = mp
+        _state.value = PlaybackUiState(
+          isPlaying = true,
+          currentFilePath = uri.toString(),
+          title = title,
+          subtitle = subtitle,
+          positionMs = clampedStart,
+          durationMs = totalMs,
+        )
+        tickerJob?.cancel()
+        tickerJob = scope.launch {
+          while (isActive) {
+            val activeMp = mediaPlayer
+            if (activeMp != null && activeMp.isPlaying) {
+              val pos = activeMp.currentPosition.toLong()
+              _state.value = _state.value.copy(positionMs = pos)
+              if (clampedEnd > clampedStart && pos >= clampedEnd) {
+                runCatching {
+                  activeMp.pause()
+                  activeMp.seekTo(clampedStart.toInt())
+                }
+                _state.value = _state.value.copy(isPlaying = false, positionMs = clampedStart)
+                break
+              }
+            }
+            delay(80)
+          }
+        }
+      }.onFailure {
+        runCatching { mp.release() }
+      }
+    }
+  }
+
   fun playFile(filePath: String, title: String, subtitle: String) {
     stop()
     scope.launch {

@@ -102,6 +102,7 @@ object NativeTtsBridge {
     numThreads: Int,
     useGpu: Boolean,
     noiseScale: Float = 0.667f,
+    noiseScaleW: Float = 0.8f,
   ): Boolean
 
   external fun nativeSynthesizeChunk(

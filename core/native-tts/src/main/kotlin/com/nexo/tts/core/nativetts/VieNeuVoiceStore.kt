@@ -423,6 +423,40 @@ object VieNeuVoiceStore {
     return false
   }
 
+  fun renameClonedVoice(
+    cloningDir: File,
+    id: String,
+    newName: String,
+  ): Boolean {
+    val trimmed = newName.trim()
+    if (trimmed.isEmpty()) return false
+    val cleanId = id
+      .removePrefix("clone_turbo:")
+      .removePrefix("clone_turbo_")
+      .removePrefix("clone:")
+      .removePrefix("clone_")
+
+    val nanoFile = File(cloningDir, "$cleanId$CLONE_FILE_SUFFIX")
+    if (nanoFile.isFile) {
+      val rec = runCatching { json.decodeFromString<ClonedVoiceRecord>(nanoFile.readText(Charsets.UTF_8)) }.getOrNull()
+        ?: return false
+      val updated = rec.copy(name = trimmed)
+      nanoFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
+      return true
+    }
+
+    val turboFile = File(cloningDir, "$cleanId$TURBO_CLONE_FILE_SUFFIX")
+    if (turboFile.isFile) {
+      val rec = runCatching { json.decodeFromString<ClonedTurboVoiceRecord>(turboFile.readText(Charsets.UTF_8)) }.getOrNull()
+        ?: return false
+      val updated = rec.copy(name = trimmed)
+      turboFile.writeText(json.encodeToString(updated), Charsets.UTF_8)
+      return true
+    }
+
+    return false
+  }
+
   fun deleteClonedVoice(cloningDir: File, id: String): Boolean {
     val cleanId = id
       .removePrefix("clone_turbo:")

@@ -37,6 +37,7 @@ struct ModelLoadConfig {
     int num_threads = 4;
     bool use_gpu = false;
     float noise_scale = 0.667f;
+    float noise_scale_w = 0.8f;
 };
 
 struct SynthesisRequest {

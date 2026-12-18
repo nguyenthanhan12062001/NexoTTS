@@ -65,7 +65,26 @@ fun OnlineConfigScreen(
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
       TopAppBar(
-        title = { Text(stringResource(R.string.title_online_config)) },
+        title = {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(stringResource(R.string.title_online_config))
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+            ) {
+              Text(
+                text = stringResource(R.string.badge_beta),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+          }
+        },
         navigationIcon = {
           IconButton(onClick = onNavigateBack, modifier = Modifier.testTag("online_back_button")) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
@@ -92,6 +111,7 @@ fun OnlineConfigScreen(
             .verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          OnlineBetaNoticeCard()
           rows.forEach { rowProviders ->
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -122,6 +142,7 @@ fun OnlineConfigScreen(
             .verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+          OnlineBetaNoticeCard()
           OnlineProviderType.entries.forEach { provider ->
             val saved = state.settings.onlineConfigs[provider]
               ?: OnlineProviderConfig(provider = provider)
@@ -133,6 +154,32 @@ fun OnlineConfigScreen(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun OnlineBetaNoticeCard() {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.online_beta_title),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+      )
+      Text(
+        text = stringResource(R.string.online_beta_notice),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }
