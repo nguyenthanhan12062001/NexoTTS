@@ -1,33 +1,46 @@
 package com.nexo.tts.core.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.text.Html
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.nexo.tts.core.model.DocumentSourceType
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
-import java.io.StringReader
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.zip.ZipFile
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 
 data class ExtractedDocument(
   val title: String,
   val sourceType: DocumentSourceType,
   val text: String,
+  val author: String = "",
+  val coverBytes: ByteArray? = null,
+  val chapters: List<ExtractedChapter> = emptyList(),
+  val usedOcr: Boolean = false,
 )
 
 class DocumentTextExtractor(private val context: Context) {
   private val pdfInit = AtomicBoolean(false)
 
-  suspend fun extractFromUri(uri: Uri): Result<ExtractedDocument> = withContext(Dispatchers.IO) {
+  suspend fun extractFromUri(
+    uri: Uri,
+    skipNonContentEpub: Boolean = true,
+    onOcrProgress: ((completedPages: Int, totalPages: Int) -> Unit)? = null,
+  ): Result<ExtractedDocument> = withContext(Dispatchers.IO) {
     runCatching {
       val fileName = queryDisplayName(uri)
       val mimeType = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
@@ -42,8 +55,8 @@ class DocumentTextExtractor(private val context: Context) {
       val baseTitle = fileName.substringBeforeLast('.').ifBlank { "Tài liệu" }
 
       when (sourceType) {
-        DocumentSourceType.EPUB -> extractEpub(uri, baseTitle)
-        DocumentSourceType.PDF -> extractPdf(uri, baseTitle)
+        DocumentSourceType.EPUB -> extractEpub(uri, baseTitle, skipNonContentEpub)
+        DocumentSourceType.PDF -> extractPdf(uri, baseTitle, onOcrProgress)
         DocumentSourceType.TXT, DocumentSourceType.EDITOR -> extractPlainText(uri, baseTitle)
       }
     }
@@ -66,175 +79,186 @@ class DocumentTextExtractor(private val context: Context) {
     return ExtractedDocument(title = defaultTitle, sourceType = DocumentSourceType.TXT, text = cleaned)
   }
 
-  private fun extractPdf(uri: Uri, defaultTitle: String): ExtractedDocument {
+  private suspend fun extractPdf(
+    uri: Uri,
+    defaultTitle: String,
+    onOcrProgress: ((Int, Int) -> Unit)?,
+  ): ExtractedDocument {
     if (pdfInit.compareAndSet(false, true)) {
       PDFBoxResourceLoader.init(context.applicationContext)
     }
-    val rawText: String
-    val docTitle: String
+    var rawText = ""
+    var docTitle = defaultTitle
+    var docAuthor = ""
+    val chapters = mutableListOf<ExtractedChapter>()
+
     context.contentResolver.openInputStream(uri)?.use { input ->
       PDDocument.load(input).use { doc ->
         docTitle = doc.documentInformation?.title?.trim().orEmpty().ifBlank { defaultTitle }
-        val stripper = PDFTextStripper().apply {
-          sortByPosition = true
-          lineSeparator = "\n"
-          paragraphEnd = "\n\n"
+        docAuthor = doc.documentInformation?.author?.trim().orEmpty()
+        val pageCount = doc.numberOfPages
+
+        // Try splitting by PDF outline (bookmarks/TOC) if available
+        val outlineChapters = extractPdfOutlineSections(doc, pageCount)
+        if (outlineChapters.isNotEmpty()) {
+          chapters.addAll(outlineChapters)
+          rawText = outlineChapters.joinToString("\n\n") { it.text }
+        } else {
+          val stripper = PDFTextStripper().apply {
+            sortByPosition = true
+            lineSeparator = "\n"
+            paragraphEnd = "\n\n"
+          }
+          rawText = stripper.getText(doc)
         }
-        rawText = stripper.getText(doc)
       }
     } ?: error("Không thể mở tệp PDF.")
 
     val healed = healPdfLineWraps(rawText)
-    require(healed.isNotEmpty()) { "Không trích xuất được chữ từ tệp PDF (có thể là PDF dạng ảnh scan)." }
-    return ExtractedDocument(title = docTitle, sourceType = DocumentSourceType.PDF, text = healed)
+    if (healed.length >= 24) {
+      return ExtractedDocument(
+        title = docTitle,
+        author = docAuthor,
+        sourceType = DocumentSourceType.PDF,
+        text = healed,
+        chapters = chapters,
+        usedOcr = false,
+      )
+    }
+
+    // D6: Scanned PDF fallback using offline ML Kit Text Recognition + Android PdfRenderer
+    val ocrChapters = extractScannedPdfWithOcr(uri, onOcrProgress)
+    val combinedOcr = ocrChapters.joinToString("\n\n") { it.text }.trim()
+    require(combinedOcr.isNotEmpty()) {
+      "Không trích xuất được chữ từ tệp PDF (kể cả sau khi nhận diện OCR offline)."
+    }
+    return ExtractedDocument(
+      title = docTitle,
+      author = docAuthor,
+      sourceType = DocumentSourceType.PDF,
+      text = combinedOcr,
+      chapters = ocrChapters,
+      usedOcr = true,
+    )
   }
 
-  private fun extractEpub(uri: Uri, defaultTitle: String): ExtractedDocument {
+  private fun extractPdfOutlineSections(doc: PDDocument, pageCount: Int): List<ExtractedChapter> {
+    val root = doc.documentCatalog?.documentOutline ?: return emptyList()
+    val entries = mutableListOf<Pair<String, Int>>()
+    var cur: PDOutlineItem? = root.firstChild
+    while (cur != null) {
+      val title = cur.title?.trim().orEmpty()
+      val destPage = runCatching { cur.findDestinationPage(doc) }.getOrNull()
+      val pageIdx = if (destPage != null) doc.pages.indexOf(destPage) else -1
+      if (title.isNotEmpty() && pageIdx in 0 until pageCount) {
+        entries += title to pageIdx
+      }
+      cur = cur.nextSibling
+    }
+    if (entries.size < 2) return emptyList()
+    val sorted = entries.sortedBy { it.second }.distinctBy { it.second }
+    val out = mutableListOf<ExtractedChapter>()
+    for (i in sorted.indices) {
+      val (title, startPage0) = sorted[i]
+      val endPage0 = if (i + 1 < sorted.size) (sorted[i + 1].second - 1).coerceAtLeast(startPage0) else pageCount - 1
+      val stripper = PDFTextStripper().apply {
+        sortByPosition = true
+        lineSeparator = "\n"
+        paragraphEnd = "\n\n"
+        startPage = startPage0 + 1
+        endPage = endPage0 + 1
+      }
+      val part = healPdfLineWraps(runCatching { stripper.getText(doc) }.getOrDefault(""))
+      if (part.isNotBlank()) {
+        out += ExtractedChapter(title = title, text = part)
+      }
+    }
+    return out
+  }
+
+  private suspend fun extractScannedPdfWithOcr(
+    uri: Uri,
+    onProgress: ((Int, Int) -> Unit)?,
+  ): List<ExtractedChapter> {
+    val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+      ?: error("Không thể mở tệp PDF để chạy OCR.")
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    val pages = mutableListOf<ExtractedChapter>()
+    try {
+      pfd.use { fd ->
+        PdfRenderer(fd).use { renderer ->
+          val total = renderer.pageCount.coerceAtMost(MAX_OCR_PAGES)
+          for (i in 0 until total) {
+            onProgress?.invoke(i, total)
+            renderer.openPage(i).use { page ->
+              val scale = 2.0f
+              val width = (page.width * scale).toInt().coerceIn(480, 2000)
+              val height = (page.height * scale).toInt().coerceIn(480, 2600)
+              val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+              try {
+                bmp.eraseColor(Color.WHITE)
+                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val recognized = recognizeBitmapText(recognizer, bmp)
+                val healed = healPdfLineWraps(recognized)
+                if (healed.isNotBlank()) {
+                  pages += ExtractedChapter(title = "Trang ${i + 1}", text = healed)
+                }
+              } finally {
+                bmp.recycle()
+              }
+            }
+            onProgress?.invoke(i + 1, total)
+          }
+        }
+      }
+    } finally {
+      runCatching { recognizer.close() }
+    }
+    return pages
+  }
+
+  private suspend fun recognizeBitmapText(
+    recognizer: com.google.mlkit.vision.text.TextRecognizer,
+    bitmap: Bitmap,
+  ): String = suspendCancellableCoroutine { cont ->
+    val image = InputImage.fromBitmap(bitmap, 0)
+    recognizer.process(image)
+      .addOnSuccessListener { result ->
+        if (cont.isActive) cont.resume(result.text.orEmpty())
+      }
+      .addOnFailureListener { err ->
+        if (cont.isActive) cont.resumeWithException(err)
+      }
+  }
+
+  private fun extractEpub(
+    uri: Uri,
+    defaultTitle: String,
+    skipNonContent: Boolean,
+  ): ExtractedDocument {
     val tempFile = File.createTempFile("nexo_epub_", ".epub", context.cacheDir)
     return try {
       context.contentResolver.openInputStream(uri)?.use { input ->
         tempFile.outputStream().use { out -> input.copyTo(out) }
       } ?: error("Không thể mở tệp EPUB.")
 
-      ZipFile(tempFile).use { zip ->
-        val opfPath = findOpfPath(zip)
-        val (bookTitle, spinePaths) = if (opfPath != null) {
-          parseOpf(zip, opfPath)
-        } else {
-          "" to emptyList()
-        }
-
-        val orderedFiles = if (spinePaths.isNotEmpty()) {
-          spinePaths
-        } else {
-          zip.entries().asSequence()
-            .map { it.name }
-            .filter {
-              val lower = it.lowercase(Locale.ROOT)
-              lower.endsWith(".xhtml") || lower.endsWith(".html") || lower.endsWith(".htm")
-            }
-            .sorted()
-            .toList()
-        }
-
-        val chapters = ArrayList<String>(orderedFiles.size)
-        for (entryPath in orderedFiles) {
-          val entry = zip.getEntry(entryPath) ?: continue
-          val html = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
-          val plain = htmlToReadableText(html)
-          if (plain.isNotBlank()) {
-            chapters.add(plain)
-          }
-        }
-        val combined = chapters.joinToString("\n\n").trim()
-        require(combined.isNotEmpty()) { "Không tìm thấy nội dung văn bản trong tệp EPUB." }
-        ExtractedDocument(
-          title = bookTitle.ifBlank { defaultTitle },
-          sourceType = DocumentSourceType.EPUB,
-          text = combined,
-        )
-      }
+      val parsed = EpubParser.parse(
+        epubFile = tempFile,
+        defaultTitle = defaultTitle,
+        skipNonContent = skipNonContent,
+      )
+      val combined = parsed.chapters.joinToString("\n\n") { it.text }.trim()
+      ExtractedDocument(
+        title = parsed.title,
+        author = parsed.author,
+        coverBytes = parsed.coverBytes,
+        sourceType = DocumentSourceType.EPUB,
+        text = combined,
+        chapters = parsed.chapters,
+      )
     } finally {
       tempFile.delete()
     }
-  }
-
-  private fun findOpfPath(zip: ZipFile): String? {
-    val containerEntry = zip.getEntry("META-INF/container.xml") ?: return null
-    val xml = zip.getInputStream(containerEntry).bufferedReader(Charsets.UTF_8).use { it.readText() }
-    val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
-    parser.setInput(StringReader(xml))
-    var event = parser.eventType
-    while (event != XmlPullParser.END_DOCUMENT) {
-      if (event == XmlPullParser.START_TAG && parser.name == "rootfile") {
-        val fullPath = parser.getAttributeValue(null, "full-path")
-        if (!fullPath.isNullOrBlank()) return fullPath
-      }
-      event = parser.next()
-    }
-    return null
-  }
-
-  private fun parseOpf(zip: ZipFile, opfPath: String): Pair<String, List<String>> {
-    val entry = zip.getEntry(opfPath) ?: return "" to emptyList()
-    val xml = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
-    val baseDir = opfPath.substringBeforeLast('/', "")
-    val manifest = HashMap<String, String>()
-    val spineIds = ArrayList<String>()
-    var bookTitle = ""
-
-    val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
-    parser.setInput(StringReader(xml))
-    var event = parser.eventType
-    var insideTitle = false
-    while (event != XmlPullParser.END_DOCUMENT) {
-      when (event) {
-        XmlPullParser.START_TAG -> {
-          when (parser.name.lowercase(Locale.ROOT)) {
-            "title" -> insideTitle = true
-            "item" -> {
-              val id = parser.getAttributeValue(null, "id")
-              val href = parser.getAttributeValue(null, "href")
-              val mediaType = parser.getAttributeValue(null, "media-type").orEmpty()
-              if (!id.isNullOrBlank() && !href.isNullOrBlank() &&
-                (mediaType.contains("html") || href.endsWith(".xhtml", true) || href.endsWith(".html", true))
-              ) {
-                manifest[id] = resolveRelativePath(baseDir, href)
-              }
-            }
-            "itemref" -> {
-              val idref = parser.getAttributeValue(null, "idref")
-              val linear = parser.getAttributeValue(null, "linear")
-              if (!idref.isNullOrBlank() && !linear.equals("no", ignoreCase = true)) {
-                spineIds.add(idref)
-              }
-            }
-          }
-        }
-        XmlPullParser.TEXT -> {
-          if (insideTitle && bookTitle.isBlank()) {
-            bookTitle = parser.text.orEmpty().trim()
-          }
-        }
-        XmlPullParser.END_TAG -> {
-          if (parser.name.equals("title", ignoreCase = true)) {
-            insideTitle = false
-          }
-        }
-      }
-      event = parser.next()
-    }
-    val ordered = spineIds.mapNotNull { manifest[it] }
-    return bookTitle to ordered
-  }
-
-  private fun resolveRelativePath(baseDir: String, href: String): String {
-    val cleanHref = href.substringBefore('#')
-    if (baseDir.isEmpty()) return cleanHref
-    val combined = "$baseDir/$cleanHref"
-    val parts = ArrayList<String>()
-    for (seg in combined.split('/')) {
-      when {
-        seg.isEmpty() || seg == "." -> Unit
-        seg == ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
-        else -> parts.add(seg)
-      }
-    }
-    return parts.joinToString("/")
-  }
-
-  private fun htmlToReadableText(rawHtml: String): String {
-    var body = rawHtml
-      .replace(RE_STRIP_HEAD_SCRIPT_STYLE, " ")
-      .replace(RE_BLOCK_BREAKS, "\n")
-    @Suppress("DEPRECATION")
-    val decoded = Html.fromHtml(body, Html.FROM_HTML_MODE_LEGACY).toString()
-    return decoded
-      .replace('\u00A0', ' ')
-      .replace(Regex("""[ \t]+"""), " ")
-      .replace(Regex(""" *\n *"""), "\n")
-      .replace(Regex("""\n{3,}"""), "\n\n")
-      .trim()
   }
 
   private fun healPdfLineWraps(raw: String): String {
@@ -263,14 +287,7 @@ class DocumentTextExtractor(private val context: Context) {
   }
 
   companion object {
-    private val RE_STRIP_HEAD_SCRIPT_STYLE = Regex(
-      """<(head|script|style|nav)\b[^>]*>.*?</\1>""",
-      setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val RE_BLOCK_BREAKS = Regex(
-      """</?(p|div|br|h[1-6]|li|tr|blockquote|section|article)\b[^>]*>""",
-      RegexOption.IGNORE_CASE,
-    )
+    private const val MAX_OCR_PAGES = 60
     private val SENTENCE_END_OR_COLON = setOf('.', '!', '?', '…', ':', '”', '"')
   }
 }

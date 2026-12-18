@@ -98,16 +98,24 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.tts.core.data.AudioShareHelper
+import com.nexo.tts.core.data.PreparedSharePayload
+import com.nexo.tts.core.data.ShareAudioFormat
+import com.nexo.tts.core.model.BatchTextSplitter
 import com.nexo.tts.core.model.CloneTuningPreset
 import com.nexo.tts.core.model.EngineType
+import com.nexo.tts.core.model.QuickTagSpec
 import com.nexo.tts.core.model.SynthesisState
 import com.nexo.tts.core.model.TtsSynthesisParams
 import com.nexo.tts.core.ui.R
@@ -123,6 +131,10 @@ import com.nexo.tts.core.ui.theme.NexoMonoTextStyle
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +151,7 @@ fun StudioScreen(
   onOpenVoiceCloning: () -> Unit = {},
   onOpenDialogueScript: () -> Unit = {},
   onOpenNowPlaying: () -> Unit = {},
+  onRequestNotificationPermission: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -147,11 +160,71 @@ fun StudioScreen(
   val context = LocalContext.current
   val haptic = LocalHapticFeedback.current
   val snackbarHostState = remember { SnackbarHostState() }
+  val coroutineScope = rememberCoroutineScope()
 
   var controlsExpanded by rememberSaveable { mutableStateOf(false) }
   var editorExpandedFullscreen by rememberSaveable { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
   var showReplaceConfirm by remember { mutableStateOf(false) }
+  var showQueueSheet by remember { mutableStateOf(false) }
+  var pendingBatchSplitParts by remember { mutableStateOf<Int?>(null) }
+
+  // T2 Share state
+  var shareTargetWavPath by remember { mutableStateOf<String?>(null) }
+  var isPreparingShare by remember { mutableStateOf(false) }
+  var pendingLargeShare by remember { mutableStateOf<Pair<PreparedSharePayload, ShareAudioFormat>?>(null) }
+
+  // Cursor-aware TextFieldValue + 1-level undo stack synced with ViewModel text
+  var textFieldValue by remember {
+    mutableStateOf(TextFieldValue(text = state.text, selection = TextRange(state.text.length)))
+  }
+  var undoSnapshot by remember { mutableStateOf<TextFieldValue?>(null) }
+  LaunchedEffect(state.text) {
+    if (textFieldValue.text != state.text) {
+      textFieldValue = TextFieldValue(text = state.text, selection = TextRange(state.text.length))
+    }
+  }
+  val updateEditorValue: (TextFieldValue) -> Unit = { next ->
+    val clippedText = next.text.take(20_000)
+    val clampedSel = TextRange(
+      next.selection.start.coerceIn(0, clippedText.length),
+      next.selection.end.coerceIn(0, clippedText.length),
+    )
+    textFieldValue = next.copy(text = clippedText, selection = clampedSel)
+    if (clippedText != state.text) {
+      viewModel.onTextChanged(clippedText)
+    }
+  }
+  val insertQuickTag: (QuickTagSpec) -> Unit = { spec ->
+    undoSnapshot = textFieldValue
+    val updated = applyQuickTagToTextFieldValue(textFieldValue, spec)
+    updateEditorValue(updated)
+  }
+  val undoEditorEdit: () -> Unit = {
+    undoSnapshot?.let { prev ->
+      undoSnapshot = null
+      updateEditorValue(prev)
+    }
+  }
+
+  val presetSavedTemplate = stringResource(R.string.preset_saved_notice)
+  val presetUpdatedTemplate = stringResource(R.string.preset_updated_notice)
+  val queueEnqueuedNotice = stringResource(R.string.queue_enqueued_notice)
+  val shareFallbackWavNotice = stringResource(R.string.share_fallback_wav)
+  val activeQueueCount = state.queueJobs.count { it.isActive }
+
+  val requestEnqueueCurrent: () -> Unit = {
+    val raw = state.text.trim()
+    if (raw.isNotEmpty()) {
+      onRequestNotificationPermission()
+      val splitParts = BatchTextSplitter.split(raw)
+      if (splitParts.size > 1) {
+        pendingBatchSplitParts = splitParts.size
+      } else {
+        viewModel.enqueueCurrentText(splitBatches = false, enqueuedNotice = queueEnqueuedNotice)
+      }
+    }
+  }
 
   val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
@@ -226,6 +299,8 @@ fun StudioScreen(
             isOnline = state.isOnlineMode,
             hasUpdateBadge = hasUpdateBadge,
             clonedCount = state.clonedVoices.size,
+            activeQueueCount = activeQueueCount,
+            onOpenQueue = { showQueueSheet = true },
             onOpenVoiceCloning = onOpenVoiceCloning,
             onOpenDialogueScript = onOpenDialogueScript,
             onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
@@ -249,11 +324,15 @@ fun StudioScreen(
             ) {
               StudioDocumentBanner(
                 state = state,
-                viewModel = viewModel,
                 onOpenDocumentReader = onOpenDocumentReader,
               )
               StudioEditorCard(
                 state = state,
+                textFieldValue = textFieldValue,
+                canUndo = undoSnapshot != null,
+                onTextFieldValueChange = updateEditorValue,
+                onInsertQuickTag = insertQuickTag,
+                onUndoEdit = undoEditorEdit,
                 viewModel = viewModel,
                 clipboard = clipboard,
                 onOpenDocPicker = openDocPicker,
@@ -271,10 +350,13 @@ fun StudioScreen(
               StudioSynthesisActionSection(
                 state = state,
                 viewModel = viewModel,
+                selectionStart = textFieldValue.selection.start,
+                selectionEnd = textFieldValue.selection.end,
                 focusManager = focusManager,
                 hapticsEnabled = hapticsEnabled,
                 haptic = haptic,
                 onRequestReplaceConfirm = { showReplaceConfirm = true },
+                onRequestEnqueue = requestEnqueueCurrent,
               )
             }
 
@@ -295,6 +377,21 @@ fun StudioScreen(
                 onToggleFavorite = { viewModel.onToggleFavorite(state.selectedVoice.id) },
                 onPreviewVoice = { previewText -> viewModel.generateSpeech(previewText) },
               )
+              SpeechPresetBar(
+                presets = state.speechPresets,
+                activePresetId = state.activeSpeechPresetId,
+                isActivePresetModified = state.isActivePresetModified,
+                hasHiddenBuiltIns = state.hasHiddenBuiltInPresets,
+                currentVoiceName = state.selectedVoice.name,
+                onSelectPreset = viewModel::applySpeechPreset,
+                onSaveNewPreset = { name, attach ->
+                  viewModel.saveNewSpeechPreset(name, attach, presetSavedTemplate)
+                },
+                onUpdateActivePreset = { viewModel.updateActiveSpeechPreset(presetUpdatedTemplate) },
+                onRenamePreset = viewModel::renameSpeechPreset,
+                onDeleteOrHidePreset = viewModel::deleteOrHideSpeechPreset,
+                onRestoreDefaults = viewModel::restoreDefaultSpeechPresets,
+              )
               StudioVoiceControlsCard(
                 state = state,
                 viewModel = viewModel,
@@ -312,6 +409,7 @@ fun StudioScreen(
                 onOpenModels = onOpenModels,
                 onOpenOnlineConfig = onOpenOnlineConfig,
                 onOpenNowPlaying = onOpenNowPlaying,
+                onRequestShare = { wavPath -> shareTargetWavPath = wavPath },
               )
             }
           }
@@ -333,6 +431,8 @@ fun StudioScreen(
               isOnline = state.isOnlineMode,
               hasUpdateBadge = hasUpdateBadge,
               clonedCount = state.clonedVoices.size,
+              activeQueueCount = activeQueueCount,
+              onOpenQueue = { showQueueSheet = true },
               onOpenVoiceCloning = onOpenVoiceCloning,
               onOpenDialogueScript = onOpenDialogueScript,
               onToggleOnlineMode = { viewModel.onSelectOnlineMode(!state.isOnlineMode) },
@@ -341,6 +441,11 @@ fun StudioScreen(
 
             StudioEditorCard(
               state = state,
+              textFieldValue = textFieldValue,
+              canUndo = undoSnapshot != null,
+              onTextFieldValueChange = updateEditorValue,
+              onInsertQuickTag = insertQuickTag,
+              onUndoEdit = undoEditorEdit,
               viewModel = viewModel,
               clipboard = clipboard,
               onOpenDocPicker = openDocPicker,
@@ -353,7 +458,6 @@ fun StudioScreen(
 
             StudioDocumentBanner(
               state = state,
-              viewModel = viewModel,
               onOpenDocumentReader = onOpenDocumentReader,
             )
 
@@ -362,6 +466,22 @@ fun StudioScreen(
               onOpenVoicePicker = onOpenVoicePicker,
               onToggleFavorite = { viewModel.onToggleFavorite(state.selectedVoice.id) },
               onPreviewVoice = { previewText -> viewModel.generateSpeech(previewText) },
+            )
+
+            SpeechPresetBar(
+              presets = state.speechPresets,
+              activePresetId = state.activeSpeechPresetId,
+              isActivePresetModified = state.isActivePresetModified,
+              hasHiddenBuiltIns = state.hasHiddenBuiltInPresets,
+              currentVoiceName = state.selectedVoice.name,
+              onSelectPreset = viewModel::applySpeechPreset,
+              onSaveNewPreset = { name, attach ->
+                viewModel.saveNewSpeechPreset(name, attach, presetSavedTemplate)
+              },
+              onUpdateActivePreset = { viewModel.updateActiveSpeechPreset(presetUpdatedTemplate) },
+              onRenamePreset = viewModel::renameSpeechPreset,
+              onDeleteOrHidePreset = viewModel::deleteOrHideSpeechPreset,
+              onRestoreDefaults = viewModel::restoreDefaultSpeechPresets,
             )
 
             StudioVoiceControlsCard(
@@ -377,10 +497,13 @@ fun StudioScreen(
             StudioSynthesisActionSection(
               state = state,
               viewModel = viewModel,
+              selectionStart = textFieldValue.selection.start,
+              selectionEnd = textFieldValue.selection.end,
               focusManager = focusManager,
               hapticsEnabled = hapticsEnabled,
               haptic = haptic,
               onRequestReplaceConfirm = { showReplaceConfirm = true },
+              onRequestEnqueue = requestEnqueueCurrent,
             )
 
             StudioAcousticConsolePanel(
@@ -391,6 +514,7 @@ fun StudioScreen(
               onOpenModels = onOpenModels,
               onOpenOnlineConfig = onOpenOnlineConfig,
               onOpenNowPlaying = onOpenNowPlaying,
+              onRequestShare = { wavPath -> shareTargetWavPath = wavPath },
             )
 
             Spacer(Modifier.height(4.dp))
@@ -402,16 +526,122 @@ fun StudioScreen(
 
   if (editorExpandedFullscreen) {
     FullscreenTextEditorDialog(
-      text = state.text,
-      onTextChanged = viewModel::onTextChanged,
+      textFieldValue = textFieldValue,
+      onValueChange = updateEditorValue,
+      engine = state.selectedVoice.engine,
+      isOnline = state.selectedVoice.isOnline,
+      highlightTags = state.highlightTagsInEditor,
+      canUndo = undoSnapshot != null,
+      onInsertQuickTag = insertQuickTag,
+      onUndoEdit = undoEditorEdit,
       statsText = "${state.tokenEstimate.characters} · ~${state.tokenEstimate.estimatedTokens} ${state.tokenEstimate.billingUnitLabel} · ${state.tokenEstimate.chunkCount}",
       onPaste = {
         val clip = clipboard.getText()?.text
         if (!clip.isNullOrBlank()) {
-          viewModel.onTextChanged(if (state.text.isBlank()) clip else "${state.text}\n$clip")
+          val next = if (state.text.isBlank()) clip else "${state.text}\n$clip"
+          updateEditorValue(TextFieldValue(next, TextRange(next.length)))
         }
       },
       onDismiss = { editorExpandedFullscreen = false },
+    )
+  }
+
+  if (showQueueSheet) {
+    SynthesisQueueBottomSheet(
+      jobs = state.queueJobs,
+      onlyWhileCharging = state.queueOnlyWhileCharging,
+      onToggleOnlyWhileCharging = viewModel::setQueueOnlyWhileCharging,
+      onResumeAll = {
+        onRequestNotificationPermission()
+        viewModel.resumeAllPausedQueueJobs()
+      },
+      onRetryOrResumeJob = { id ->
+        onRequestNotificationPermission()
+        viewModel.retryOrResumeQueueJob(id)
+      },
+      onCancelJob = viewModel::cancelQueueJob,
+      onClearCompleted = viewModel::clearCompletedQueueJobs,
+      onDismiss = { showQueueSheet = false },
+    )
+  }
+
+  pendingBatchSplitParts?.let { parts ->
+    BatchSplitConfirmDialog(
+      charCount = state.text.trim().length,
+      partCount = parts,
+      onSplitConfirm = {
+        pendingBatchSplitParts = null
+        viewModel.enqueueCurrentText(splitBatches = true, enqueuedNotice = queueEnqueuedNotice)
+      },
+      onKeepSingle = {
+        pendingBatchSplitParts = null
+        viewModel.enqueueCurrentText(splitBatches = false, enqueuedNotice = queueEnqueuedNotice)
+      },
+      onDismiss = { pendingBatchSplitParts = null },
+    )
+  }
+
+  shareTargetWavPath?.let { wavPath ->
+    QuickShareOptionsSheet(
+      hasSrt = state.hasLastSubtitles,
+      isPreparing = isPreparingShare,
+      onConfirmShare = { format, includeSrt ->
+        coroutineScope.launch {
+          isPreparingShare = true
+          val srtFile = if (includeSrt) viewModel.exportTempSrtFile() else null
+          val res = AudioShareHelper.prepareSingle(
+            context = context,
+            sourceWavFile = File(wavPath),
+            preferredFormat = format,
+            srtFile = srtFile,
+          )
+          isPreparingShare = false
+          res.onSuccess { payload ->
+            if (payload.fellBackToWav) {
+              viewModel.showSnackbarMessage(shareFallbackWavNotice)
+            }
+            if (payload.exceedsSizeWarning) {
+              shareTargetWavPath = null
+              pendingLargeShare = payload to format
+            } else {
+              shareTargetWavPath = null
+              AudioShareHelper.launchShareChooser(context, payload, state.selectedVoice.name)
+            }
+          }.onFailure { err ->
+            shareTargetWavPath = null
+            viewModel.showSnackbarMessage(err.message ?: "Chia sẻ thất bại.")
+          }
+        }
+      },
+      onDismiss = { if (!isPreparingShare) shareTargetWavPath = null },
+    )
+  }
+
+  pendingLargeShare?.let { (payload, originalFormat) ->
+    LargeShareWarningDialog(
+      sizeMb = payload.totalBytes / (1024.0 * 1024.0),
+      canSwitchToM4a = originalFormat == ShareAudioFormat.WAV && !payload.fellBackToWav,
+      onSwitchToM4a = {
+        val currentResult = state.synthesisState as? SynthesisState.Success
+        pendingLargeShare = null
+        if (currentResult != null) {
+          coroutineScope.launch {
+            val res = AudioShareHelper.prepareSingle(
+              context = context,
+              sourceWavFile = File(currentResult.outputPath),
+              preferredFormat = ShareAudioFormat.M4A,
+            )
+            res.onSuccess { converted ->
+              AudioShareHelper.launchShareChooser(context, converted, state.selectedVoice.name)
+            }
+          }
+        }
+      },
+      onShareAnyway = {
+        pendingLargeShare = null
+        AudioShareHelper.launchShareChooser(context, payload, state.selectedVoice.name)
+      },
+      onDismiss = { pendingLargeShare = null },
     )
   }
 
@@ -455,6 +685,8 @@ private fun StudioHeaderBar(
   isOnline: Boolean,
   hasUpdateBadge: Boolean,
   clonedCount: Int,
+  activeQueueCount: Int,
+  onOpenQueue: () -> Unit,
   onOpenVoiceCloning: () -> Unit,
   onOpenDialogueScript: () -> Unit,
   onToggleOnlineMode: () -> Unit,
@@ -479,6 +711,24 @@ private fun StudioHeaderBar(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+      IconButton(
+        onClick = onOpenQueue,
+        modifier = Modifier.testTag("studio_header_queue_button"),
+      ) {
+        BadgedBox(
+          badge = {
+            if (activeQueueCount > 0) {
+              Badge { Text(activeQueueCount.toString()) }
+            }
+          },
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.QueueMusic,
+            contentDescription = stringResource(R.string.queue_title),
+            tint = if (activeQueueCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
       IconButton(
         onClick = onOpenDialogueScript,
         modifier = Modifier.testTag("studio_header_dialogue_button"),
@@ -587,7 +837,6 @@ private fun StudioHeaderBar(
 @Composable
 private fun StudioDocumentBanner(
   state: StudioUiState,
-  viewModel: StudioViewModel,
   onOpenDocumentReader: () -> Unit,
 ) {
   if (state.isExtractingDocument) {
@@ -604,7 +853,6 @@ private fun StudioDocumentBanner(
     }
   }
 
-  val docFinishedMsg = stringResource(R.string.reader_finished_notice)
   state.documentSession?.let { session ->
     val idx = session.clampedChunkIndex
     val total = session.totalChunks.coerceAtLeast(1)
@@ -646,16 +894,6 @@ private fun StudioDocumentBanner(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        IconButton(
-          onClick = { viewModel.toggleDocumentReading(docFinishedMsg) },
-          modifier = Modifier.testTag("studio_banner_reader_play"),
-        ) {
-          Icon(
-            imageVector = if (state.isReadingDocument) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = stringResource(if (state.isReadingDocument) R.string.action_pause else R.string.action_play),
-            tint = MaterialTheme.colorScheme.primary,
-          )
-        }
         Icon(
           imageVector = Icons.Filled.ChevronRight,
           contentDescription = stringResource(R.string.reader_open_full),
@@ -669,6 +907,11 @@ private fun StudioDocumentBanner(
 @Composable
 private fun StudioEditorCard(
   state: StudioUiState,
+  textFieldValue: TextFieldValue,
+  canUndo: Boolean,
+  onTextFieldValueChange: (TextFieldValue) -> Unit,
+  onInsertQuickTag: (QuickTagSpec) -> Unit,
+  onUndoEdit: () -> Unit,
   viewModel: StudioViewModel,
   clipboard: ClipboardManager,
   onOpenDocPicker: () -> Unit,
@@ -679,6 +922,8 @@ private fun StudioEditorCard(
   preferredHeight: Dp,
   modifier: Modifier = Modifier,
 ) {
+  val tagVisualTransformation = rememberSpeechTagVisualTransformation(state.highlightTagsInEditor)
+
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
@@ -694,8 +939,9 @@ private fun StudioEditorCard(
         },
       ) {
         OutlinedTextField(
-          value = state.text,
-          onValueChange = viewModel::onTextChanged,
+          value = textFieldValue,
+          onValueChange = onTextFieldValueChange,
+          visualTransformation = tagVisualTransformation,
           textStyle = MaterialTheme.typography.bodyLarge,
           placeholder = {
             Text(
@@ -732,18 +978,12 @@ private fun StudioEditorCard(
       }
 
       if (!state.selectedVoice.isOnline) {
-        val isVieNeu = state.selectedVoice.engine in setOf(
-          EngineType.VIENEU_NANO,
-          EngineType.VIENEU_TURBO_ONNX,
-          EngineType.VIENEU_TURBO,
-        )
-        StudioVieNeuQuickTagsBar(
-          includeVieNeuEmotionTags = isVieNeu,
-          onInsertToken = { token ->
-            val current = state.text
-            val sep = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
-            viewModel.onTextChanged("$current$sep$token ")
-          },
+        StudioQuickTagsBar(
+          engine = state.selectedVoice.engine,
+          canUndo = canUndo,
+          onInsertTag = onInsertQuickTag,
+          onUndo = onUndoEdit,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
         )
       }
 
@@ -796,9 +1036,8 @@ private fun StudioEditorCard(
             onClick = {
               val clip = clipboard.getText()?.text
               if (!clip.isNullOrBlank()) {
-                viewModel.onTextChanged(
-                  if (state.text.isBlank()) clip else "${state.text}\n$clip",
-                )
+                val next = if (state.text.isBlank()) clip else "${state.text}\n$clip"
+                onTextFieldValueChange(TextFieldValue(next, TextRange(next.length)))
               }
             },
             modifier = Modifier.testTag("studio_paste_button"),
@@ -811,7 +1050,7 @@ private fun StudioEditorCard(
           )
           IconButton(
             onClick = {
-              if (state.documentSession == null && state.text.isNotBlank()) {
+              if (state.text.isNotBlank()) {
                 viewModel.loadCurrentTextAsDocument(readerDefaultTitle)
               }
               onOpenDocumentReader()
@@ -825,57 +1064,6 @@ private fun StudioEditorCard(
             )
           }
         }
-      }
-    }
-  }
-}
-
-@Composable
-private fun StudioVieNeuQuickTagsBar(
-  includeVieNeuEmotionTags: Boolean,
-  onInsertToken: (String) -> Unit,
-) {
-  val tags = buildList {
-    add(R.string.studio_tag_pause_short to "[nghỉ 0.5s]")
-    add(R.string.studio_tag_pause_long to "[nghỉ 1s]")
-    if (includeVieNeuEmotionTags) {
-      add(R.string.studio_tag_laugh to "[cười]")
-      add(R.string.studio_tag_sigh to "[thở dài]")
-      add(R.string.studio_tag_throat to "[hắng giọng]")
-      add(R.string.studio_tag_en to "<en></en>")
-    }
-  }
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .horizontalScroll(rememberScrollState())
-      .padding(horizontal = 12.dp, vertical = 6.dp),
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = stringResource(R.string.studio_tags_label),
-      style = MaterialTheme.typography.labelSmall,
-      color = LocalNexoColors.current.mutedText,
-    )
-    tags.forEach { (labelRes, token) ->
-      Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-          .minimumInteractiveComponentSize()
-          .heightIn(min = 32.dp)
-          .clip(RoundedCornerShape(8.dp))
-          .clickable { onInsertToken(token) }
-          .testTag("studio_quick_tag_${token.replace(Regex("[^a-zA-Z]"), "")}"),
-      ) {
-        Text(
-          text = stringResource(labelRes),
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        )
       }
     }
   }
@@ -1404,6 +1592,7 @@ private fun StudioAcousticConsolePanel(
   onOpenModels: () -> Unit,
   onOpenOnlineConfig: () -> Unit,
   onOpenNowPlaying: () -> Unit,
+  onRequestShare: (String) -> Unit,
 ) {
   val isBusy = state.synthesisState is SynthesisState.Preparing ||
     state.synthesisState is SynthesisState.Processing ||
@@ -1450,20 +1639,7 @@ private fun StudioAcousticConsolePanel(
           onTogglePlayPause = viewModel::togglePlayPause,
           onSeekTo = viewModel::seekTo,
           onSaveToLibrary = { viewModel.saveLatestToLibrary(savedLabel) },
-          onShare = {
-            val file = File(s.outputPath)
-            if (file.isFile) {
-              val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-              val share = Intent(Intent.ACTION_SEND).apply {
-                type = "audio/wav"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-              }
-              runCatching {
-                context.startActivity(Intent.createChooser(share, file.name))
-              }
-            }
-          },
+          onShare = { onRequestShare(s.outputPath) },
           onOpenFullPlayer = onOpenNowPlaying,
         )
         Row(
@@ -1539,10 +1715,13 @@ private fun StudioAcousticConsolePanel(
 private fun StudioSynthesisActionSection(
   state: StudioUiState,
   viewModel: StudioViewModel,
+  selectionStart: Int,
+  selectionEnd: Int,
   focusManager: FocusManager,
   hapticsEnabled: Boolean,
   haptic: HapticFeedback,
   onRequestReplaceConfirm: () -> Unit,
+  onRequestEnqueue: () -> Unit,
 ) {
   val isBusy = state.synthesisState is SynthesisState.Preparing ||
     state.synthesisState is SynthesisState.Processing ||
@@ -1610,45 +1789,138 @@ private fun StudioSynthesisActionSection(
       }
     }
   } else {
-    Button(
-      onClick = {
-        focusManager.clearFocus()
-        if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (!state.lastGeneratedSavedToLibrary && state.synthesisState is SynthesisState.Success) {
-          onRequestReplaceConfirm()
-        } else {
-          viewModel.generateSpeech()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (state.quickPreviewReady && !state.isQuickPreviewing && state.text.isNotBlank()) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.studio_preview_ready),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            TextButton(
+              onClick = {
+                focusManager.clearFocus()
+                viewModel.generateSpeech()
+              },
+              modifier = Modifier.testTag("studio_preview_generate_full_button"),
+            ) {
+              Text(stringResource(R.string.studio_preview_generate_full))
+            }
+          }
         }
-      },
-      enabled = state.text.isNotBlank(),
-      shape = RoundedCornerShape(16.dp),
-      colors = ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-      ),
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(54.dp)
-        .testTag("studio_generate_button"),
-    ) {
-      Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
-      Spacer(Modifier.width(8.dp))
-      Text(
-        text = stringResource(R.string.studio_generate),
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-      )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        // S2: Quick Preview button
+        FilledTonalButton(
+          onClick = {
+            focusManager.clearFocus()
+            if (state.isQuickPreviewing) {
+              viewModel.cancelQuickPreview()
+            } else {
+              viewModel.quickPreviewCurrentText(selectionStart, selectionEnd)
+            }
+          },
+          enabled = state.text.isNotBlank() || state.isQuickPreviewing,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier
+            .height(54.dp)
+            .testTag("studio_quick_preview_button"),
+        ) {
+          if (state.isQuickPreviewing) {
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.action_cancel), maxLines = 1)
+          } else {
+            Icon(Icons.Rounded.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.studio_quick_preview), maxLines = 1)
+          }
+        }
+
+        // Primary Generate CTA
+        Button(
+          onClick = {
+            focusManager.clearFocus()
+            if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (!state.lastGeneratedSavedToLibrary && state.synthesisState is SynthesisState.Success) {
+              onRequestReplaceConfirm()
+            } else {
+              viewModel.generateSpeech()
+            }
+          },
+          enabled = state.text.isNotBlank(),
+          shape = RoundedCornerShape(16.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+          modifier = Modifier
+            .weight(1f)
+            .height(54.dp)
+            .testTag("studio_generate_button"),
+        ) {
+          Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = stringResource(R.string.studio_generate),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+          )
+        }
+
+        // T1: Add to background synthesis queue
+        FilledTonalIconButton(
+          onClick = {
+            focusManager.clearFocus()
+            onRequestEnqueue()
+          },
+          enabled = state.text.isNotBlank(),
+          modifier = Modifier
+            .size(54.dp)
+            .testTag("studio_enqueue_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.QueueMusic,
+            contentDescription = stringResource(R.string.queue_add_cta),
+          )
+        }
+      }
     }
   }
 }
 
 @Composable
 private fun FullscreenTextEditorDialog(
-  text: String,
-  onTextChanged: (String) -> Unit,
+  textFieldValue: TextFieldValue,
+  onValueChange: (TextFieldValue) -> Unit,
+  engine: EngineType,
+  isOnline: Boolean,
+  highlightTags: Boolean,
+  canUndo: Boolean,
+  onInsertQuickTag: (QuickTagSpec) -> Unit,
+  onUndoEdit: () -> Unit,
   statsText: String,
   onPaste: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val tagVisualTransformation = rememberSpeechTagVisualTransformation(highlightTags)
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1663,7 +1935,7 @@ private fun FullscreenTextEditorDialog(
           .statusBarsPadding()
           .imePadding()
           .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -1697,22 +1969,38 @@ private fun FullscreenTextEditorDialog(
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-          OutlinedTextField(
-            value = text,
-            onValueChange = onTextChanged,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            placeholder = {
-              Text(
-                text = stringResource(R.string.studio_input_hint),
-                color = LocalNexoColors.current.mutedText,
+          Column(modifier = Modifier.fillMaxSize()) {
+            OutlinedTextField(
+              value = textFieldValue,
+              onValueChange = onValueChange,
+              visualTransformation = tagVisualTransformation,
+              textStyle = MaterialTheme.typography.bodyLarge,
+              placeholder = {
+                Text(
+                  text = stringResource(R.string.studio_input_hint),
+                  color = LocalNexoColors.current.mutedText,
+                )
+              },
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("studio_fullscreen_text_input"),
+            )
+            if (!isOnline) {
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              StudioQuickTagsBar(
+                engine = engine,
+                canUndo = canUndo,
+                onInsertTag = onInsertQuickTag,
+                onUndo = onUndoEdit,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
               )
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = Color.Transparent,
-              unfocusedBorderColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxSize(),
-          )
+            }
+          }
         }
         Row(
           modifier = Modifier.fillMaxWidth(),

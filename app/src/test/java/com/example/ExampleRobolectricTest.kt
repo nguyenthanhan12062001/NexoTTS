@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -29,32 +30,57 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `launch MainActivity and navigate 10-screen Creative Voice Studio without crashing`() {
+  fun `launch MainActivity complete onboarding and navigate 4-tab Studio Read Audio Settings without crashing`() {
     composeRule.waitForIdle()
+
+    // First-run Onboarding flow when 0 models installed -> skip to enter main app
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      composeRule.onAllNodesWithTag("onboarding_skip_button").fetchSemanticsNodes().isNotEmpty() ||
+        composeRule.onAllNodesWithTag("studio_text_input").fetchSemanticsNodes().isNotEmpty()
+    }
+    if (composeRule.onAllNodesWithTag("onboarding_skip_button").fetchSemanticsNodes().isNotEmpty()) {
+      composeRule.onNodeWithTag("onboarding_skip_button").performScrollTo().performClick()
+      composeRule.waitForIdle()
+    }
+
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      composeRule.onAllNodesWithTag("studio_text_input").fetchSemanticsNodes().isNotEmpty()
+    }
     composeRule.onNodeWithTag("studio_text_input").assertExists()
     composeRule.onNodeWithTag("studio_generate_button").performScrollTo().assertExists()
 
-    // Open Screen 03 Voice Picker from Studio voice row
+    // Open Voice Picker from Studio voice row
     composeRule.onNodeWithTag("studio_voice_row").performScrollTo().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("voice_picker_search").assertExists()
     composeRule.onNodeWithTag("voice_picker_back_button").performClick()
     composeRule.waitForIdle()
 
-    // Switch to Screen 02 Library tab
+    // Switch to Read (Bookshelf) tab
+    composeRule.onNodeWithTag("nav_tab_read").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("bookshelf_import_button").assertExists()
+
+    // Switch to Audio (Library) tab
     composeRule.onNodeWithTag("nav_tab_library").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("library_search_button").assertExists()
 
-    // Switch to Screen 04 Models tab
-    composeRule.onNodeWithTag("nav_tab_models").performClick()
+    // Switch to Settings tab and verify Models sub-screen + Reader/Audio/Updates/About groups
+    composeRule.onNodeWithTag("nav_tab_settings").performClick()
+    composeRule.waitForIdle()
+
+    composeRule.onNodeWithTag("settings_models_top_entry").performScrollTo().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("models_search_button").assertExists()
     composeRule.onNodeWithTag("models_import_local_button").assertExists()
-
-    // Switch to Screen 05 Settings tab and verify expandable groups + Screen 10 About
-    composeRule.onNodeWithTag("nav_tab_settings").performClick()
+    composeRule.onNodeWithTag("models_back_button").performClick()
     composeRule.waitForIdle()
+
+    composeRule.onNodeWithTag("settings_group_reader").performScrollTo().performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("settings_skip_epub_switch").performScrollTo().assertExists()
+    composeRule.onNodeWithTag("settings_highlight_tags_switch").performScrollTo().assertExists()
 
     composeRule.onNodeWithTag("settings_group_audio").performScrollTo().performClick()
     composeRule.waitForIdle()

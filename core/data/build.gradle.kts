@@ -28,5 +28,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.commons.compress)
   implementation(libs.pdfbox.android)
+  implementation(libs.mlkit.text.recognition)
   testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
 }

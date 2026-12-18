@@ -47,6 +47,11 @@
 -keep class com.example.MainActivity { *; }
 -keep class com.example.service.NexoSystemTtsService { *; }
 -keep class com.example.service.NexoPlaybackService { *; }
+-keep class com.example.service.SynthesisQueueService { *; }
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }

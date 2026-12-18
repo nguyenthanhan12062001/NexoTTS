@@ -34,12 +34,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import com.nexo.tts.core.model.ModelInstallStatus
+import kotlinx.coroutines.flow.flowOf
+
 data class SettingsUiState(
   val settings: UserSettings = UserSettings(),
   val hardware: HardwareCapabilities = HardwareCapabilities(),
   val appVersion: AppVersionInfo = AppVersionInfo("1.0.0", 1, ReleaseChannel.STABLE, 1, ""),
   val updateResult: UpdateCheckResult = UpdateCheckResult.Idle,
   val testingProvider: OnlineProviderType? = null,
+  val installedOfflineModelCount: Int = 0,
 )
 
 class SettingsViewModel(
@@ -64,18 +68,22 @@ class SettingsViewModel(
     }
   }
 
+  private val modelsFlow = modelRepository?.observeModels() ?: flowOf(emptyList())
+
   val uiState: StateFlow<SettingsUiState> = combine(
     settingsRepository.settings,
     hardwareFlow,
     updateFlow,
     testingFlow,
-  ) { settings, hw, update, testing ->
+    modelsFlow,
+  ) { settings, hw, update, testing, models ->
     SettingsUiState(
       settings = settings,
       hardware = hw,
       appVersion = appVersionInfo,
       updateResult = update,
       testingProvider = testing,
+      installedOfflineModelCount = models.count { it.status == ModelInstallStatus.INSTALLED },
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(appVersion = appVersionInfo))
 
@@ -109,6 +117,22 @@ class SettingsViewModel(
 
   fun setHapticsEnabled(enabled: Boolean) {
     viewModelScope.launch { settingsRepository.setHapticsEnabled(enabled) }
+  }
+
+  fun setSkipNonContentEpub(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setSkipNonContentEpub(enabled) }
+  }
+
+  fun setHighlightTagsInEditor(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setHighlightTagsInEditor(enabled) }
+  }
+
+  fun setReaderSentenceHighlight(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setReaderSentenceHighlight(enabled) }
+  }
+
+  fun setQueueOnlyWhileCharging(enabled: Boolean) {
+    viewModelScope.launch { settingsRepository.setQueueOnlyWhileCharging(enabled) }
   }
 
   fun setUpdateChannel(channel: ReleaseChannel) {

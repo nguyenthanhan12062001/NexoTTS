@@ -45,6 +45,8 @@ kotlinxSerialization = "1.8.0"
 commonsCompress = "1.27.1"
 onnxruntimeAndroid = "1.22.0"
 pdfboxAndroid = "2.0.27.0"
+media3 = "1.5.1"
+mlkitTextRecognition = "16.0.1"
 
 
 [libraries]
@@ -104,6 +106,9 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
+androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 
 
 [plugins]

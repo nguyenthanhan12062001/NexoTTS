@@ -13,6 +13,8 @@ import com.nexo.tts.core.model.OnlineProviderConfig
 import com.nexo.tts.core.model.OnlineProviderType
 import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.model.ReleaseChannel
+import com.nexo.tts.core.model.SpeechPreset
+import com.nexo.tts.core.model.SpeechPresetDefaults
 import com.nexo.tts.core.model.TtsSynthesisParams
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -39,6 +41,14 @@ data class UserSettings(
   val outputDirectoryName: String = "NexoTTS/Audio",
   val onlineConfigs: Map<OnlineProviderType, OnlineProviderConfig> = emptyMap(),
   val pronunciationRules: List<PronunciationRule> = emptyList(),
+  val onboardingCompleted: Boolean = false,
+  val skipNonContentEpub: Boolean = true,
+  val readerFullTextMode: Boolean = true,
+  val readerSentenceHighlight: Boolean = true,
+  val highlightTagsInEditor: Boolean = true,
+  val queueOnlyWhileCharging: Boolean = false,
+  val speechPresets: List<SpeechPreset> = SpeechPresetDefaults.builtIns(),
+  val activeSpeechPresetId: String? = null,
 )
 
 class SettingsRepository(
@@ -66,6 +76,14 @@ class SettingsRepository(
     val OUTPUT_DIR = stringPreferencesKey("output_dir")
     val ONLINE_CONFIGS = stringPreferencesKey("online_configs_json")
     val PRONUNCIATION_RULES = stringPreferencesKey("pronunciation_rules_json")
+    val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+    val SKIP_NON_CONTENT_EPUB = booleanPreferencesKey("skip_non_content_epub")
+    val READER_FULL_TEXT_MODE = booleanPreferencesKey("reader_full_text_mode")
+    val READER_SENTENCE_HIGHLIGHT = booleanPreferencesKey("reader_sentence_highlight")
+    val HIGHLIGHT_TAGS_IN_EDITOR = booleanPreferencesKey("highlight_tags_in_editor")
+    val QUEUE_ONLY_WHILE_CHARGING = booleanPreferencesKey("queue_only_while_charging")
+    val SPEECH_PRESETS = stringPreferencesKey("speech_presets_json")
+    val ACTIVE_SPEECH_PRESET_ID = stringPreferencesKey("active_speech_preset_id")
   }
 
   val settings: Flow<UserSettings> = context.nexoDataStore.data.map { prefs ->
@@ -83,6 +101,8 @@ class SettingsRepository(
     val rules = prefs[Keys.PRONUNCIATION_RULES]?.let {
       runCatching { json.decodeFromString<List<PronunciationRule>>(it) }.getOrNull()
     } ?: emptyList()
+
+    val presets = SpeechPresetDefaults.decodePresets(prefs[Keys.SPEECH_PRESETS])
 
     UserSettings(
       themeMode = prefs[Keys.THEME]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: AppThemeMode.SYSTEM,
@@ -102,6 +122,14 @@ class SettingsRepository(
       outputDirectoryName = prefs[Keys.OUTPUT_DIR] ?: "NexoTTS/Audio",
       onlineConfigs = onlineMap,
       pronunciationRules = rules,
+      onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+      skipNonContentEpub = prefs[Keys.SKIP_NON_CONTENT_EPUB] ?: true,
+      readerFullTextMode = prefs[Keys.READER_FULL_TEXT_MODE] ?: true,
+      readerSentenceHighlight = prefs[Keys.READER_SENTENCE_HIGHLIGHT] ?: true,
+      highlightTagsInEditor = prefs[Keys.HIGHLIGHT_TAGS_IN_EDITOR] ?: true,
+      queueOnlyWhileCharging = prefs[Keys.QUEUE_ONLY_WHILE_CHARGING] ?: false,
+      speechPresets = presets,
+      activeSpeechPresetId = prefs[Keys.ACTIVE_SPEECH_PRESET_ID]?.takeIf { it.isNotBlank() },
     )
   }
 
@@ -162,6 +190,57 @@ class SettingsRepository(
 
   suspend fun setGithubRepoUrl(url: String) {
     context.nexoDataStore.edit { it[Keys.REPO_URL] = url.trim() }
+  }
+
+  suspend fun setOnboardingCompleted(completed: Boolean) {
+    context.nexoDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+  }
+
+  suspend fun setSkipNonContentEpub(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.SKIP_NON_CONTENT_EPUB] = enabled }
+  }
+
+  suspend fun setReaderFullTextMode(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.READER_FULL_TEXT_MODE] = enabled }
+  }
+
+  suspend fun setReaderSentenceHighlight(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.READER_SENTENCE_HIGHLIGHT] = enabled }
+  }
+
+  suspend fun setHighlightTagsInEditor(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.HIGHLIGHT_TAGS_IN_EDITOR] = enabled }
+  }
+
+  suspend fun setQueueOnlyWhileCharging(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.QUEUE_ONLY_WHILE_CHARGING] = enabled }
+  }
+
+  suspend fun saveSpeechPresets(presets: List<SpeechPreset>, activePresetId: String? = null) {
+    context.nexoDataStore.edit { prefs ->
+      prefs[Keys.SPEECH_PRESETS] = SpeechPresetDefaults.encodePresets(presets)
+      if (activePresetId != null) {
+        prefs[Keys.ACTIVE_SPEECH_PRESET_ID] = activePresetId
+      }
+    }
+  }
+
+  suspend fun setActiveSpeechPresetId(presetId: String?) {
+    context.nexoDataStore.edit { prefs ->
+      if (presetId.isNullOrBlank()) {
+        prefs.remove(Keys.ACTIVE_SPEECH_PRESET_ID)
+      } else {
+        prefs[Keys.ACTIVE_SPEECH_PRESET_ID] = presetId
+      }
+    }
+  }
+
+  suspend fun restoreDefaultSpeechPresets() {
+    context.nexoDataStore.edit { prefs ->
+      val current = SpeechPresetDefaults.decodePresets(prefs[Keys.SPEECH_PRESETS])
+      val restored = SpeechPresetDefaults.restoreDefaults(current)
+      prefs[Keys.SPEECH_PRESETS] = SpeechPresetDefaults.encodePresets(restored)
+    }
   }
 
   suspend fun saveOnlineProviderConfig(config: OnlineProviderConfig) {

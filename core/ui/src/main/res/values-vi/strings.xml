@@ -1,10 +1,12 @@
 <resources>
     <!-- Điều hướng & Thanh tiêu đề -->
     <string name="nav_studio">Studio</string>
-    <string name="nav_library">Thư viện</string>
+    <string name="nav_read">Đọc</string>
+    <string name="nav_library">Âm thanh</string>
     <string name="title_studio">Studio</string>
-    <string name="title_library">Thư viện</string>
-    <string name="title_models">Quản lý model</string>
+    <string name="title_read">Kệ sách</string>
+    <string name="title_library">Âm thanh</string>
+    <string name="title_models">Giọng đọc &amp; Model</string>
     <string name="title_online_config">Dịch vụ Online</string>
     <string name="title_settings">Cài đặt</string>
 
@@ -462,4 +464,149 @@
     <string name="dict_exported_notice">Đã xuất %1$d quy tắc phát âm</string>
     <string name="dict_imported_notice">Đã nhập %1$d quy tắc phát âm</string>
     <string name="dict_import_empty_notice">Không tìm thấy quy tắc phát âm hợp lệ trong tệp</string>
+
+    <!-- Khởi động lần đầu -->
+    <string name="onboarding_title">Chào mừng đến NexoTTS</string>
+    <string name="onboarding_subtitle">Studio tạo giọng nói và đọc tài liệu hoàn toàn ngoại tuyến ngay trên máy.</string>
+    <string name="onboarding_step_language">1. Chọn ngôn ngữ hiển thị</string>
+    <string name="onboarding_step_voice">2. Tải giọng đọc ngoại tuyến mặc định</string>
+    <string name="onboarding_recommended_vi_title">Piper Tiếng Việt (Vais1000)</string>
+    <string name="onboarding_recommended_vi_desc">Nhanh, rõ ràng, tối ưu CPU · ~64 MB</string>
+    <string name="onboarding_recommended_en_title">Piper English US (Lessac)</string>
+    <string name="onboarding_recommended_en_desc">Giọng tiếng Anh tự nhiên · ~64 MB</string>
+    <string name="onboarding_download_cta">Tải giọng gợi ý</string>
+    <string name="onboarding_downloading">Đang tải giọng (%1$d%%)…</string>
+    <string name="onboarding_ready_cta">Bắt đầu dùng NexoTTS</string>
+    <string name="onboarding_skip_later">Để sau</string>
+    <string name="onboarding_open_all_models">Xem tất cả model</string>
+
+    <!-- Kệ sách & Trình đọc (D2–D6) -->
+    <string name="bookshelf_continue_reading">Đọc tiếp</string>
+    <string name="bookshelf_import_cta">Thêm sách</string>
+    <string name="bookshelf_search_hint">Tìm theo tên sách hoặc tác giả…</string>
+    <string name="bookshelf_sort_recent">Gần đây</string>
+    <string name="bookshelf_sort_title">Tên A–Z</string>
+    <string name="bookshelf_sort_progress">Tiến độ</string>
+    <string name="bookshelf_empty_title">Kệ sách đang trống</string>
+    <string name="bookshelf_empty_body">Nhập tài liệu EPUB, PDF hoặc TXT để nghe đọc liên tục — kể cả khi khóa màn hình.</string>
+    <string name="bookshelf_read_from_studio">Đọc văn bản từ Studio</string>
+    <string name="bookshelf_view_grid">Dạng lưới</string>
+    <string name="bookshelf_view_list">Dạng danh sách</string>
+    <string name="bookshelf_mark_finished">Đánh dấu đã đọc xong</string>
+    <string name="bookshelf_mark_unread">Đánh dấu đang đọc</string>
+    <string name="bookshelf_finished_badge">Đã xong</string>
+    <string name="bookshelf_deleted_undo">Đã xóa "%1$s"</string>
+    <string name="bookshelf_remaining_time">Còn ~%1$s</string>
+    <string name="bookshelf_remaining_short_min">%1$d phút</string>
+    <string name="bookshelf_remaining_hours_min">%1$d giờ %2$d phút</string>
+    <string name="bookshelf_ocr_progress">Đang quét chữ PDF (OCR offline): trang %1$d/%2$d…</string>
+    <string name="bookshelf_importing">Đang mở tài liệu…</string>
+    <string name="bookshelf_skip_epub_chip">Tự bỏ qua bìa/mục lục</string>
+    <string name="bookshelf_chapters_count">%1$d chương</string>
+    <string name="reader_mode_full_text">Toàn văn</string>
+    <string name="reader_mode_paged">Từng đoạn</string>
+    <string name="reader_back_to_current">Về chỗ đang đọc</string>
+    <string name="reader_toc_title">Mục lục chương</string>
+    <string name="reader_toc_empty">Tài liệu này chưa có cấu trúc mục lục chương.</string>
+    <string name="reader_toc_presynth_chapter">Tạo sẵn âm thanh chương này</string>
+    <string name="reader_toc_chapter_queued">Đã đưa chương "%1$s" vào hàng đợi</string>
+    <string name="reader_voice_preset_title">Giọng đọc &amp; Cấu hình riêng cho sách</string>
+    <string name="reader_voice_preset_hint">Áp dụng từ đoạn tiếp theo, không làm đổi cài đặt mặc định ở Studio.</string>
+    <string name="reader_voice_use_default">Dùng giọng mặc định Studio</string>
+    <string name="reader_preset_use_default">Dùng thông số Studio</string>
+    <string name="reader_sleep_end_of_chunk">Dừng hết đoạn hiện tại</string>
+    <string name="reader_sleep_fade_hint">Âm lượng sẽ giảm dần êm ái trong 8 giây cuối trước khi dừng.</string>
+    <string name="reader_chunk_menu_read_here">Đọc từ đoạn này</string>
+    <string name="reader_chunk_menu_copy">Sao chép đoạn</string>
+    <string name="reader_chunk_menu_studio">Gửi sang Studio</string>
+    <string name="reader_chunk_copied">Đã sao chép đoạn văn</string>
+    <string name="reader_sentence_highlight_toggle">Tô sáng từng câu</string>
+
+    <!-- Thẻ chèn nhanh, Nghe thử & Cấu hình mẫu (S1–S3) -->
+    <string name="tags_pause_chip">Nghỉ ▾</string>
+    <string name="tags_pause_custom">Tùy chọn…</string>
+    <string name="tags_pause_custom_title">Nhập thời gian nghỉ</string>
+    <string name="tags_pause_custom_hint">50–10000 ms (hoặc giây, VD: 1.5s)</string>
+    <string name="tags_emotion_experimental">Thử nghiệm</string>
+    <string name="tags_en_wrap">Tiếng Anh</string>
+    <string name="tags_digits_label">Đọc số</string>
+    <string name="tags_spell_label">Đánh vần</string>
+    <string name="tags_slow_label">Chậm</string>
+    <string name="tags_fast_label">Nhanh</string>
+    <string name="tags_more_label">Thêm thẻ</string>
+    <string name="studio_quick_preview">Nghe thử</string>
+    <string name="studio_previewing">Đang nghe thử…</string>
+    <string name="studio_preview_ready">Đã nghe thử xong</string>
+    <string name="studio_preview_generate_full">Tạo toàn bộ</string>
+    <string name="studio_undo_text">Hoàn tác chữ</string>
+
+    <string name="preset_storytelling">Kể chuyện</string>
+    <string name="preset_news">Tin tức</string>
+    <string name="preset_study">Học ngoại ngữ</string>
+    <string name="preset_add_title">Lưu cấu hình giọng</string>
+    <string name="preset_rename_title">Đổi tên cấu hình</string>
+    <string name="preset_name_hint">Tên cấu hình</string>
+    <string name="preset_attach_voice">Gắn kèm giọng hiện tại (%1$s)</string>
+    <string name="preset_modified_save_new">Lưu mới</string>
+    <string name="preset_modified_update">Cập nhật</string>
+    <string name="preset_restore_defaults">Khôi phục mặc định</string>
+    <string name="preset_hide">Ẩn</string>
+    <string name="preset_saved_notice">Đã lưu cấu hình "%1$s"</string>
+    <string name="preset_updated_notice">Đã cập nhật "%1$s"</string>
+
+    <!-- Hàng đợi tạo giọng nền (T1) -->
+    <string name="queue_channel_name">Hàng đợi tạo giọng nền</string>
+    <string name="queue_title">Hàng đợi tạo giọng</string>
+    <string name="queue_add_cta">Thêm vào hàng đợi</string>
+    <string name="queue_badge_running">Hàng đợi (%1$d)</string>
+    <string name="queue_empty">Hàng đợi đang trống. Bạn có thể gửi nhiều đoạn dài vào đây để máy tự tạo giọng dưới nền.</string>
+    <string name="queue_status_queued">Đang chờ</string>
+    <string name="queue_status_running">Đang tạo…</string>
+    <string name="queue_status_paused">Tạm dừng</string>
+    <string name="queue_status_done">Xong</string>
+    <string name="queue_status_failed">Thất bại</string>
+    <string name="queue_status_canceled">Đã hủy</string>
+    <string name="queue_retry">Thử lại</string>
+    <string name="queue_resume_all">Chạy tiếp tất cả</string>
+    <string name="queue_clear_done">Dọn mục xong</string>
+    <string name="queue_only_charging">Chỉ tạo giọng khi đang cắm sạc</string>
+    <string name="queue_batch_split_title">Tách văn bản dài?</string>
+    <string name="queue_batch_split_body">Văn bản có %1$d ký tự. Bạn có muốn tự tách thành %2$d phần nhỏ để tạo giọng nền an toàn hơn không?</string>
+    <string name="queue_batch_split_confirm">Tách (%1$d phần)</string>
+    <string name="queue_batch_single">Giữ 1 tệp</string>
+    <string name="queue_enqueued_notice">Đã thêm vào hàng đợi tạo giọng</string>
+    <string name="queue_notification_title">Đang tạo giọng dưới nền</string>
+    <string name="queue_notification_progress">Đoạn %1$d/%2$d · Còn %3$d mục chờ</string>
+    <string name="queue_notification_preparing">Đang chuẩn bị… · Còn %1$d mục chờ</string>
+    <string name="queue_paused_timeout">Tạm dừng do hết giới hạn chạy nền — chạm Tiếp tục để chạy nốt</string>
+    <string name="queue_summary_title">Hàng đợi tạo giọng hoàn tất</string>
+    <string name="queue_summary_success">Đã tạo xong %1$d tệp âm thanh trong mục Âm thanh.</string>
+    <string name="queue_summary_with_failures">Xong %1$d tệp, lỗi %2$d tệp. Mở hàng đợi để thử lại.</string>
+
+    <!-- Chia sẻ nhanh (T2) -->
+    <string name="share_sheet_title">Chia sẻ âm thanh</string>
+    <string name="share_format_m4a">M4A (Gọn nhẹ · Khuyên dùng)</string>
+    <string name="share_format_wav">WAV (Gốc không nén)</string>
+    <string name="share_include_srt">Kèm tệp phụ đề (.srt)</string>
+    <string name="share_preparing">Đang chuẩn bị tệp chia sẻ…</string>
+    <string name="share_fallback_wav">Máy chưa hỗ trợ nén M4A — tự chuyển sang chia sẻ WAV.</string>
+    <string name="share_large_warning_title">Tệp khá lớn (%1$.1f MB)</string>
+    <string name="share_large_warning_body">Một số ứng dụng chat giới hạn tệp trên 25 MB. Bạn muốn vẫn chia sẻ hay đổi sang M4A?</string>
+    <string name="share_anyway">Vẫn chia sẻ</string>
+    <string name="share_switch_m4a">Đổi sang M4A</string>
+    <string name="share_selected_cta">Chia sẻ (%1$d)</string>
+
+    <!-- Cài đặt bổ sung -->
+    <string name="settings_models_entry_title">Giọng đọc &amp; Model ngoại tuyến</string>
+    <string name="settings_models_entry_subtitle">Đã tải %1$d model · Tải giọng &amp; nhân bản giọng</string>
+    <string name="settings_models_missing_badge">Chưa có giọng</string>
+    <string name="settings_reader_section">Đọc sách &amp; Soạn thảo</string>
+    <string name="settings_skip_epub_title">Tự bỏ qua bìa &amp; mục lục EPUB</string>
+    <string name="settings_skip_epub_desc">Tự lọc trang bìa, mục lục và bản quyền khi nhập sách EPUB.</string>
+    <string name="settings_highlight_tags_title">Tô màu thẻ ngắt nghỉ trong Studio</string>
+    <string name="settings_highlight_tags_desc">Làm nổi bật thẻ [nghỉ], [chậm], [cười] ngay trong ô nhập chữ.</string>
+    <string name="settings_sentence_highlight_title">Tô sáng từng câu khi đọc sách</string>
+    <string name="settings_sentence_highlight_desc">Tự động làm nổi bật câu đang được đọc trong mỗi đoạn văn.</string>
+    <string name="settings_queue_charging_title">Chỉ chạy hàng đợi khi cắm sạc</string>
+    <string name="settings_queue_charging_desc">Tự tạm dừng hàng đợi tạo giọng nền nếu rút sạc.</string>
 </resources>

@@ -63,11 +63,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexo.tts.core.model.DialogueScriptParser
+import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.ModelInstallStatus
 import com.nexo.tts.core.model.SynthesisState
 import com.nexo.tts.core.model.VoiceProfile
@@ -99,6 +102,10 @@ fun DialogueScriptScreen(
 
   var scriptTitle by rememberSaveable { mutableStateOf("") }
   var scriptText by rememberSaveable { mutableStateOf(DEFAULT_DIALOGUE_SAMPLE) }
+  var scriptFieldValue by remember {
+    mutableStateOf(TextFieldValue(scriptText, TextRange(scriptText.length)))
+  }
+  var lastUndoValue by remember { mutableStateOf<TextFieldValue?>(null) }
   var interTurnPauseMs by rememberSaveable { mutableIntStateOf(450) }
   var normalizeLoudness by rememberSaveable { mutableStateOf(true) }
   var pickingForSpeaker by remember { mutableStateOf<String?>(null) }
@@ -106,6 +113,12 @@ fun DialogueScriptScreen(
   val speakerVoiceAssignments = remember { mutableStateMapOf<String, VoiceProfile>() }
   val parsedLines = remember(scriptText) { DialogueScriptParser.parse(scriptText) }
   val speakers = remember(parsedLines) { parsedLines.map { it.speakerLabel }.distinct() }
+  val primaryDialogueEngine = remember(speakerVoiceAssignments.values.toList(), installedOfflineVoices) {
+    speakerVoiceAssignments.values.firstOrNull()?.engine
+      ?: installedOfflineVoices.firstOrNull()?.engine
+      ?: EngineType.PIPER
+  }
+  val tagVisualTransformation = rememberSpeechTagVisualTransformation(state.highlightTagsInEditor)
 
   // Auto-assign distinct installed offline voices to newly detected speakers
   LaunchedEffect(speakers, installedOfflineVoices) {
@@ -224,8 +237,18 @@ fun DialogueScriptScreen(
             }
 
             OutlinedTextField(
-              value = scriptText,
-              onValueChange = { scriptText = it.take(20_000) },
+              value = scriptFieldValue,
+              onValueChange = { next ->
+                val clamped = if (next.text.length > 20_000) {
+                  val t = next.text.take(20_000)
+                  next.copy(text = t, selection = TextRange(next.selection.start.coerceAtMost(t.length), next.selection.end.coerceAtMost(t.length)))
+                } else {
+                  next
+                }
+                scriptFieldValue = clamped
+                scriptText = clamped.text
+              },
+              visualTransformation = tagVisualTransformation,
               placeholder = { Text(stringResource(R.string.dialogue_editor_hint)) },
               minLines = 6,
               maxLines = 12,
@@ -234,26 +257,28 @@ fun DialogueScriptScreen(
                 .testTag("dialogue_script_input"),
             )
 
-            // Quick insert chips
+            // Speaker turn quick insert chips
             Row(
               modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              val chips = listOf(
+              val speakerChips = listOf(
                 "[Vai A]: " to "\n[Vai A]: ",
                 "[Vai B]: " to "\n[Vai B]: ",
-                "[nghỉ 0.5s]" to " [nghỉ 0.5s] ",
-                "[nghỉ 1s]" to " [nghỉ 1s] ",
-                "[cười]" to " [cười] ",
               )
-              chips.forEach { (label, insert) ->
+              speakerChips.forEach { (label, insert) ->
                 Surface(
                   shape = RoundedCornerShape(999.dp),
                   color = MaterialTheme.colorScheme.surfaceContainer,
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                  modifier = Modifier.clickable { scriptText = (scriptText + insert).take(20_000) },
+                  modifier = Modifier.clickable {
+                    lastUndoValue = scriptFieldValue
+                    val nextText = (scriptFieldValue.text + insert).take(20_000)
+                    scriptFieldValue = TextFieldValue(nextText, TextRange(nextText.length))
+                    scriptText = nextText
+                  },
                 ) {
                   Text(
                     text = label,
@@ -264,6 +289,29 @@ fun DialogueScriptScreen(
                 }
               }
             }
+
+            // Unified S1 Quick Tags Bar (cursor-aware insert + <en> wrap + bilingual directives + undo)
+            StudioQuickTagsBar(
+              engine = primaryDialogueEngine,
+              canUndo = lastUndoValue != null,
+              onInsertTag = { spec ->
+                lastUndoValue = scriptFieldValue
+                val updated = applyQuickTagToTextFieldValue(
+                  current = scriptFieldValue,
+                  tag = spec,
+                  maxLength = 20_000,
+                )
+                scriptFieldValue = updated
+                scriptText = updated.text
+              },
+              onUndo = {
+                lastUndoValue?.let { prev ->
+                  scriptFieldValue = prev
+                  scriptText = prev.text
+                  lastUndoValue = null
+                }
+              },
+            )
           }
         }
 

@@ -2,19 +2,19 @@
 
 ## Stable Releases
 
-### 2.4.0 (code 21 · pending)
-- Upgraded R8 full-mode configuration and ProGuard keep rules for robust Room database and WorkManager stability on release builds.
-- Enhanced Voice Cloning Pro DSP sample quality grading and multi-sample centroid embedding accuracy.
-- Refined Document Reader v2 gapless prefetch and Audiobook WAV + SRT export robustness.
-- Optimized Android System TTS service and ACTION_PROCESS_TEXT / ACTION_SEND integration.
+### 2.5.0 (code 23 · pending)
+- Redesigned 4-tab navigation (Studio, Read, Audio, Settings) with Voices & Models promoted into Settings and a cleaner 1-screen first-run onboarding.
+- Added Bookshelf and Document Reader (EPUB with chapters & cover art, PDF, DOCX, TXT) with auto-saved reading position, sentence-level karaoke highlight, auto-skip non-content EPUB sections, and background MediaSession playback with AudioFocus auto-resume.
+- Added Studio Quick Tags toolbar (pause, speed, bilingual <en> inline switching, syntax highlight), Speech Presets with optional voice binding, and a beginner-friendly Background Synthesis Queue.
+- Added Quick Share in Audio Library supporting single and multi-file M4A/WAV export via FileProvider with 25 MB size warning.
 
 _No published releases yet._
 
 ## Beta Releases
 
-### 2.5.0-beta.1 (code 22 · pending)
-- Experimental backend optimizations for faster local inference.
-- Early preview of upcoming synthesis features and UI enhancements.
+### 2.6.0-beta.1 (code 24 · pending)
+- Early preview for the v2.6.0 release cycle with experimental local inference and synthesis optimizations.
+- Includes all v2.5.0 Bookshelf, Document Reader, Quick Tags, Presets, and Background Queue capabilities.
 
 _No published releases yet._
 

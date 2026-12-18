@@ -9,34 +9,34 @@
   },
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
-  "latestVersionCode": 22,
+  "latestVersionCode": 24,
   "channels": {
     "stable": {
-      "versionName": "2.4.0",
-      "versionCode": 21,
-      "tag": "v2.4.0",
+      "versionName": "2.5.0",
+      "versionCode": 23,
+      "tag": "v2.5.0",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v2.4.0 introduces enhanced offline studio stability, hardened R8 full-mode optimization for Room/WorkManager, advanced Voice Cloning Pro multi-sample refinement, and refined multi-speaker dialog synchronization.",
+      "updateMessage": "NexoTTS v2.5.0 introduces a redesigned 4-tab Studio/Read/Audio/Settings layout, full Bookshelf & Document Reader with EPUB/PDF/DOCX/TXT support, background playback & synthesis queue, Quick Speech Tags, Speech Presets, and Quick Share.",
       "releaseNotes": [
-        "Upgraded R8 full-mode configuration and ProGuard keep rules for robust Room database and WorkManager stability on release builds.",
-        "Enhanced Voice Cloning Pro DSP sample quality grading and multi-sample centroid embedding accuracy.",
-        "Refined Document Reader v2 gapless prefetch and Audiobook WAV + SRT export robustness.",
-        "Optimized Android System TTS service and ACTION_PROCESS_TEXT / ACTION_SEND integration."
+        "Redesigned 4-tab navigation (Studio, Read, Audio, Settings) with Voices & Models promoted into Settings and a cleaner 1-screen first-run onboarding.",
+        "Added Bookshelf and Document Reader (EPUB with chapters & cover art, PDF, DOCX, TXT) with auto-saved reading position, sentence-level karaoke highlight, auto-skip non-content EPUB sections, and background MediaSession playback with AudioFocus auto-resume.",
+        "Added Studio Quick Tags toolbar (pause, speed, bilingual <en> inline switching, syntax highlight), Speech Presets with optional voice binding, and a beginner-friendly Background Synthesis Queue.",
+        "Added Quick Share in Audio Library supporting single and multi-file M4A/WAV export via FileProvider with 25 MB size warning."
       ]
     },
     "beta": {
-      "versionName": "2.5.0-beta.1",
-      "versionCode": 22,
-      "tag": "beta-v2.5.0-beta.1",
+      "versionName": "2.6.0-beta.1",
+      "versionCode": 24,
+      "tag": "beta-v2.6.0-beta.1",
       "commitSha": "",
       "releasedAt": "",
       "status": "draft",
-      "updateMessage": "NexoTTS v2.5.0-beta.1 preview featuring upcoming features, experimental local model backends, and advanced offline synthesis optimizations.",
+      "updateMessage": "NexoTTS v2.6.0-beta.1 preview featuring upcoming offline synthesis improvements and experimental engine enhancements.",
       "releaseNotes": [
-        "Experimental backend optimizations for faster local inference.",
-        "Early preview of upcoming synthesis features and UI enhancements."
+        "Early preview for the v2.6.0 release cycle with experimental local inference and synthesis optimizations.",
+        "Includes all v2.5.0 Bookshelf, Document Reader, Quick Tags, Presets, and Background Queue capabilities."
       ]
     }
   },

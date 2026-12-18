@@ -48,15 +48,19 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -82,8 +86,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexo.tts.core.data.AudioShareHelper
+import com.nexo.tts.core.data.PreparedSharePayload
+import com.nexo.tts.core.data.ShareAudioFormat
 import com.nexo.tts.core.model.AudioExportFormat
 import com.nexo.tts.core.model.AudioLibraryItem
 import com.nexo.tts.core.ui.R
@@ -103,7 +109,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
   viewModel: LibraryViewModel,
@@ -126,8 +132,17 @@ fun LibraryScreen(
   var formatDialogTarget by remember { mutableStateOf<AudioLibraryItem?>(null) }
   var pendingExportFormat by remember { mutableStateOf(AudioExportFormat.WAV) }
 
+  // T2 Quick Share state (single or multi-select)
+  var shareSingleTarget by remember { mutableStateOf<AudioLibraryItem?>(null) }
+  var shareMultiTargets by remember { mutableStateOf<List<AudioLibraryItem>?>(null) }
+  var isPreparingShare by remember { mutableStateOf(false) }
+  var pendingLargeShare by remember { mutableStateOf<Triple<PreparedSharePayload, ShareAudioFormat, String>?>(null) }
+  var pendingLargeShareSourceItems by remember { mutableStateOf<List<AudioLibraryItem>>(emptyList()) }
+
   val exportedMsg = stringResource(R.string.library_exported)
   val exportFailedFmt = stringResource(R.string.library_export_failed)
+  val shareFallbackWavNotice = stringResource(R.string.share_fallback_wav)
+  val shareSheetTitle = stringResource(R.string.share_sheet_title)
 
   val handleExportUri: (android.net.Uri?) -> Unit = { uri ->
     val target = exportTarget
@@ -164,18 +179,7 @@ fun LibraryScreen(
   val undoLabel = stringResource(R.string.action_undo)
 
   val shareItem: (AudioLibraryItem) -> Unit = { item ->
-    val f = File(item.filePath)
-    if (f.isFile) {
-      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-      val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "audio/wav"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
-      runCatching {
-        context.startActivity(Intent.createChooser(intent, item.title))
-      }
-    }
+    shareSingleTarget = item
   }
 
   Scaffold(
@@ -225,6 +229,22 @@ fun LibraryScreen(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f),
               )
+              IconButton(
+                onClick = {
+                  val selectedItems = state.items.filter { it.id in state.selectedIds }
+                  if (selectedItems.size == 1) {
+                    shareSingleTarget = selectedItems.first()
+                  } else if (selectedItems.size > 1) {
+                    shareMultiTargets = selectedItems
+                  }
+                },
+                modifier = Modifier.testTag("library_multi_share_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Share,
+                  contentDescription = stringResource(R.string.share_selected_cta, state.selectedIds.size),
+                )
+              }
               IconButton(onClick = { deleteConfirmIds = state.selectedIds }) {
                 Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete))
               }
@@ -571,6 +591,241 @@ fun LibraryScreen(
         }
       },
     )
+  }
+
+  // T2 Quick Share Sheet (single item)
+  shareSingleTarget?.let { item ->
+    val hasSrt = !item.srtFilePath.isNullOrBlank() && File(item.srtFilePath!!).isFile
+    LibraryShareOptionsSheet(
+      title = item.title,
+      hasSrt = hasSrt,
+      isPreparing = isPreparingShare,
+      onConfirm = { format, includeSrt ->
+        scope.launch {
+          isPreparingShare = true
+          val srtFile = if (includeSrt && hasSrt) File(item.srtFilePath!!) else null
+          val res = AudioShareHelper.prepareSingle(
+            context = context,
+            sourceWavFile = File(item.filePath),
+            preferredFormat = format,
+            srtFile = srtFile,
+            displayTitle = item.title,
+          )
+          isPreparingShare = false
+          res.onSuccess { payload ->
+            if (payload.fellBackToWav) {
+              snackbarHostState.showSnackbar(shareFallbackWavNotice)
+            }
+            if (payload.exceedsSizeWarning) {
+              shareSingleTarget = null
+              pendingLargeShareSourceItems = listOf(item)
+              pendingLargeShare = Triple(payload, format, item.title)
+            } else {
+              shareSingleTarget = null
+              AudioShareHelper.launchShareChooser(context, payload, item.title)
+            }
+          }.onFailure { err ->
+            shareSingleTarget = null
+            snackbarHostState.showSnackbar(err.message ?: "Chia sẻ thất bại.")
+          }
+        }
+      },
+      onDismiss = { if (!isPreparingShare) shareSingleTarget = null },
+    )
+  }
+
+  // T2 Quick Share Sheet (multi-select ACTION_SEND_MULTIPLE)
+  shareMultiTargets?.let { items ->
+    LibraryShareOptionsSheet(
+      title = stringResource(R.string.share_selected_cta, items.size),
+      hasSrt = false,
+      isPreparing = isPreparingShare,
+      onConfirm = { format, _ ->
+        scope.launch {
+          isPreparingShare = true
+          val res = AudioShareHelper.prepareMultiple(
+            context = context,
+            sourceFiles = items.map { File(it.filePath) to it.title },
+            preferredFormat = format,
+          )
+          isPreparingShare = false
+          res.onSuccess { payload ->
+            if (payload.fellBackToWav) {
+              snackbarHostState.showSnackbar(shareFallbackWavNotice)
+            }
+            if (payload.exceedsSizeWarning) {
+              shareMultiTargets = null
+              pendingLargeShareSourceItems = items
+              pendingLargeShare = Triple(payload, format, shareSheetTitle)
+            } else {
+              shareMultiTargets = null
+              viewModel.clearSelection()
+              AudioShareHelper.launchShareChooser(context, payload, shareSheetTitle)
+            }
+          }.onFailure { err ->
+            shareMultiTargets = null
+            snackbarHostState.showSnackbar(err.message ?: "Chia sẻ thất bại.")
+          }
+        }
+      },
+      onDismiss = { if (!isPreparingShare) shareMultiTargets = null },
+    )
+  }
+
+  pendingLargeShare?.let { (payload, originalFormat, chooserTitle) ->
+    val canSwitchToM4a = originalFormat == ShareAudioFormat.WAV && !payload.fellBackToWav
+    AlertDialog(
+      onDismissRequest = { pendingLargeShare = null },
+      title = { Text(stringResource(R.string.share_large_warning_title, payload.totalBytes / (1024.0 * 1024.0))) },
+      text = { Text(stringResource(R.string.share_large_warning_body)) },
+      confirmButton = {
+        if (canSwitchToM4a) {
+          Button(onClick = {
+            val targets = pendingLargeShareSourceItems
+            pendingLargeShare = null
+            scope.launch {
+              val res = if (targets.size == 1) {
+                AudioShareHelper.prepareSingle(
+                  context = context,
+                  sourceWavFile = File(targets.first().filePath),
+                  preferredFormat = ShareAudioFormat.M4A,
+                  displayTitle = targets.first().title,
+                )
+              } else {
+                AudioShareHelper.prepareMultiple(
+                  context = context,
+                  sourceFiles = targets.map { File(it.filePath) to it.title },
+                  preferredFormat = ShareAudioFormat.M4A,
+                )
+              }
+              res.onSuccess { converted ->
+                viewModel.clearSelection()
+                AudioShareHelper.launchShareChooser(context, converted, chooserTitle)
+              }
+            }
+          }) {
+            Text(stringResource(R.string.share_switch_m4a))
+          }
+        } else {
+          Button(onClick = {
+            pendingLargeShare = null
+            viewModel.clearSelection()
+            AudioShareHelper.launchShareChooser(context, payload, chooserTitle)
+          }) {
+            Text(stringResource(R.string.share_anyway))
+          }
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = {
+          if (canSwitchToM4a) {
+            pendingLargeShare = null
+            viewModel.clearSelection()
+            AudioShareHelper.launchShareChooser(context, payload, chooserTitle)
+          } else {
+            pendingLargeShare = null
+          }
+        }) {
+          Text(stringResource(if (canSwitchToM4a) R.string.share_anyway else R.string.action_cancel))
+        }
+      },
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryShareOptionsSheet(
+  title: String,
+  hasSrt: Boolean,
+  isPreparing: Boolean,
+  onConfirm: (format: ShareAudioFormat, includeSrt: Boolean) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var selectedFormat by remember { mutableStateOf(ShareAudioFormat.M4A) }
+  var includeSrt by remember { mutableStateOf(false) }
+
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.share_sheet_title),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+        text = title,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .clickable { selectedFormat = ShareAudioFormat.M4A },
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        RadioButton(
+          selected = selectedFormat == ShareAudioFormat.M4A,
+          onClick = { selectedFormat = ShareAudioFormat.M4A },
+        )
+        Text(stringResource(R.string.share_format_m4a), style = MaterialTheme.typography.bodyMedium)
+      }
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .clickable { selectedFormat = ShareAudioFormat.WAV },
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        RadioButton(
+          selected = selectedFormat == ShareAudioFormat.WAV,
+          onClick = { selectedFormat = ShareAudioFormat.WAV },
+        )
+        Text(stringResource(R.string.share_format_wav), style = MaterialTheme.typography.bodyMedium)
+      }
+      if (hasSrt) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { includeSrt = !includeSrt },
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Checkbox(checked = includeSrt, onCheckedChange = { includeSrt = it })
+          Text(stringResource(R.string.share_include_srt), style = MaterialTheme.typography.bodyMedium)
+        }
+      }
+      Button(
+        onClick = { onConfirm(selectedFormat, includeSrt) },
+        enabled = !isPreparing,
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .testTag("library_share_confirm_button"),
+      ) {
+        if (isPreparing) {
+          CircularProgressIndicator(
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.share_preparing))
+        } else {
+          Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.action_share))
+        }
+      }
+    }
   }
 }
 

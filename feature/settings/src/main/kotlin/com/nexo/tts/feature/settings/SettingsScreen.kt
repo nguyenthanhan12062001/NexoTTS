@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -99,6 +100,7 @@ fun SettingsScreen(
 
   var expandAppearance by rememberSaveable { mutableStateOf(false) }
   var expandAudio by rememberSaveable { mutableStateOf(false) }
+  var expandReader by rememberSaveable { mutableStateOf(false) }
   var expandPerformance by rememberSaveable { mutableStateOf(false) }
   var expandEngines by rememberSaveable { mutableStateOf(false) }
   var expandUpdates by rememberSaveable { mutableStateOf(false) }
@@ -158,6 +160,35 @@ fun SettingsScreen(
         )
 
         Spacer(Modifier.height(2.dp))
+
+        // 0. Prominent Voices & Offline Models entry (moved from bottom nav into top of Settings)
+        val modelsEntryTitle = stringResource(R.string.settings_models_entry_title)
+        if (matches("$modelsEntryTitle models voices piper kokoro vieneu clone giọng đọc mô hình tải về")) {
+          NexoSettingGroupRow(
+            icon = Icons.Filled.Storage,
+            title = modelsEntryTitle,
+            subtitle = stringResource(R.string.settings_models_entry_subtitle, state.installedOfflineModelCount),
+            onClick = onOpenModels,
+            modifier = Modifier.testTag("settings_models_top_entry"),
+            trailing = if (state.installedOfflineModelCount == 0) {
+              {
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                  Text(
+                    text = stringResource(R.string.settings_models_missing_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                  )
+                }
+              }
+            } else {
+              null
+            },
+          )
+        }
 
         // 1. Giao diện (Appearance)
         val appearanceTitle = stringResource(R.string.settings_section_appearance)
@@ -283,6 +314,52 @@ fun SettingsScreen(
               title = stringResource(R.string.settings_haptics),
               checked = state.settings.hapticsEnabled,
               onCheckedChange = viewModel::setHapticsEnabled,
+            )
+          }
+        }
+
+        // 2b. Đọc sách & Soạn thảo (Reader, Quick Tags & Queue)
+        val readerSectionTitle = stringResource(R.string.settings_reader_section)
+        if (matches("$readerSectionTitle epub reader highlight sentence tag queue charging đọc sách soạn thảo thẻ hàng đợi")) {
+          val isOpen = expandReader || q.isNotEmpty()
+          ExpandableSettingsGroup(
+            icon = Icons.AutoMirrored.Filled.MenuBook,
+            title = readerSectionTitle,
+            subtitle = "EPUB · Highlight · Queue",
+            expanded = isOpen,
+            onToggle = { expandReader = !expandReader },
+            testTag = "settings_group_reader",
+          ) {
+            SettingsSwitchDetailRow(
+              title = stringResource(R.string.settings_skip_epub_title),
+              subtitle = stringResource(R.string.settings_skip_epub_desc),
+              checked = state.settings.skipNonContentEpub,
+              onCheckedChange = viewModel::setSkipNonContentEpub,
+              testTag = "settings_skip_epub_switch",
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsSwitchDetailRow(
+              title = stringResource(R.string.settings_highlight_tags_title),
+              subtitle = stringResource(R.string.settings_highlight_tags_desc),
+              checked = state.settings.highlightTagsInEditor,
+              onCheckedChange = viewModel::setHighlightTagsInEditor,
+              testTag = "settings_highlight_tags_switch",
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsSwitchDetailRow(
+              title = stringResource(R.string.settings_sentence_highlight_title),
+              subtitle = stringResource(R.string.settings_sentence_highlight_desc),
+              checked = state.settings.readerSentenceHighlight,
+              onCheckedChange = viewModel::setReaderSentenceHighlight,
+              testTag = "settings_sentence_highlight_switch",
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsSwitchDetailRow(
+              title = stringResource(R.string.settings_queue_charging_title),
+              subtitle = stringResource(R.string.settings_queue_charging_desc),
+              checked = state.settings.queueOnlyWhileCharging,
+              onCheckedChange = viewModel::setQueueOnlyWhileCharging,
+              testTag = "settings_queue_charging_switch",
             )
           }
         }
@@ -541,5 +618,34 @@ private fun SettingsSwitchRow(
   ) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     Switch(checked = checked, onCheckedChange = onCheckedChange)
+  }
+}
+
+@Composable
+private fun SettingsSwitchDetailRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  testTag: String,
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .clickable { onCheckedChange(!checked) }
+      .padding(vertical = 4.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(title, style = MaterialTheme.typography.bodyLarge)
+      Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier = Modifier.testTag(testTag),
+    )
   }
 }

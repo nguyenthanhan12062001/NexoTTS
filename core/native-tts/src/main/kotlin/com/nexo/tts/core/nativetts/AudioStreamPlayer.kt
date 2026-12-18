@@ -68,6 +68,8 @@ class AudioStreamPlayer {
   private var activeQueueIndex: Int = -1
   private var currentPlaybackSpeed: Float = 1.0f
   @Volatile
+  private var currentVolume: Float = 1.0f
+  @Volatile
   private var activeWaiter: CancellableContinuation<Boolean>? = null
 
   @Synchronized
@@ -240,6 +242,35 @@ class AudioStreamPlayer {
     _state.value = _state.value.copy(playbackSpeed = clamped)
   }
 
+  fun setVolume(volume: Float) {
+    val clamped = volume.coerceIn(0f, 1f)
+    currentVolume = clamped
+    runCatching {
+      mediaPlayer?.setVolume(clamped, clamped)
+    }
+  }
+
+  fun pause() {
+    val mp = mediaPlayer ?: return
+    if (mp.isPlaying) {
+      runCatching { mp.pause() }
+      tickerJob?.cancel()
+      _state.value = _state.value.copy(isPlaying = false)
+    }
+  }
+
+  fun resume() {
+    val mp = mediaPlayer ?: return
+    if (!mp.isPlaying) {
+      runCatching {
+        mp.setVolume(currentVolume, currentVolume)
+        mp.start()
+      }
+      _state.value = _state.value.copy(isPlaying = true)
+      startTicker()
+    }
+  }
+
   private fun playTrackAtCurrentQueueIndex() {
     val track = activeQueue.getOrNull(activeQueueIndex) ?: return
     val queueSnap = activeQueue
@@ -337,6 +368,7 @@ class AudioStreamPlayer {
           finish(false)
           true
         }
+        mp.setVolume(currentVolume, currentVolume)
         mp.start()
         mediaPlayer = mp
         _state.value = PlaybackUiState(

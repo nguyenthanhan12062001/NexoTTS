@@ -10,6 +10,7 @@ import com.nexo.tts.core.model.LocalAccelerationPolicy
 import com.nexo.tts.core.model.PronunciationRule
 import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.SpeechPauseParser
+import com.nexo.tts.core.model.SpeechTagProcessor
 import com.nexo.tts.core.model.SubtitleCue
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.model.TtsModelSpec
@@ -342,7 +343,9 @@ class NativeInferenceExecutor(private val context: Context) {
     onProgress: (SynthesisProgress) -> Unit = {},
   ): NativeSynthesisOutput = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
-    val effectiveText = PronunciationRuleApplier.apply(text, pronunciationRules)
+    val rulesApplied = PronunciationRuleApplier.apply(text, pronunciationRules)
+    val strippedForEngine = SpeechTagProcessor.stripUnsupportedTagsForEngine(rulesApplied, model.engine)
+    val effectiveText = SpeechTagProcessor.preprocessAppTags(strippedForEngine, model.languageCode)
 
     if (model.engine == EngineType.VIENEU_NANO) {
       return@withContext synthesizeVieNeuToWavLocked(
@@ -407,13 +410,14 @@ class NativeInferenceExecutor(private val context: Context) {
       null
     }
 
-    val pauseSegments = SpeechPauseParser.parse(effectiveText)
+    val directiveSegments = SpeechTagProcessor.parseSpeechSegments(effectiveText)
     val turboGaps = ArrayList<VieNeuGapType?>()
     val explicitPauseAfterChunkMs = ArrayList<Int>()
+    val chunkSpeedMultipliers = ArrayList<Float>()
     val displayTexts = ArrayList<String>()
     val chunks = ArrayList<com.nexo.tts.core.model.TextChunk>()
 
-    for (seg in pauseSegments) {
+    for (seg in directiveSegments) {
       if (seg.text.isBlank()) {
         if (explicitPauseAfterChunkMs.isNotEmpty() && seg.pauseAfterMs > 0) {
           explicitPauseAfterChunkMs[explicitPauseAfterChunkMs.lastIndex] += seg.pauseAfterMs
@@ -429,6 +433,7 @@ class NativeInferenceExecutor(private val context: Context) {
           prepared.trim().takeIf { it.isNotEmpty() }?.let {
             turboGaps.add(turboPlan.gaps.getOrNull(idx))
             explicitPauseAfterChunkMs.add(0)
+            chunkSpeedMultipliers.add(seg.speedMultiplier)
             displayTexts.add(rawChunk)
             chunks.add(
               com.nexo.tts.core.model.TextChunk(
@@ -447,6 +452,7 @@ class NativeInferenceExecutor(private val context: Context) {
         segChunks.forEachIndexed { idx, ch ->
           turboGaps.add(null)
           explicitPauseAfterChunkMs.add(if (idx == segChunks.lastIndex) seg.pauseAfterMs else 0)
+          chunkSpeedMultipliers.add(seg.speedMultiplier)
           displayTexts.add(ch.text)
           chunks.add(ch.copy(index = chunks.size))
         }
@@ -536,12 +542,17 @@ class NativeInferenceExecutor(private val context: Context) {
         var chunkStartSample = totalSamples
         var chunkFirstSampleMarked = false
 
+        val segSpeedMult = chunkSpeedMultipliers.getOrElse(idx) { 1.0f }
         val sink = object : NativeAudioSink {
           override fun onPcmChunk(samples: FloatArray, sampleRate: Int): Boolean {
             detectedSampleRate = sampleRate
             audioEmitted = true
-            val speedAdjusted = if (isTurbo && abs(params.speed - 1.0f) >= 0.02f) {
-              VieNeuAudioDsp.timeStretch(samples, sampleRate, params.speed)
+            val desiredStretch = when {
+              isTurbo -> (params.speed * segSpeedMult).coerceIn(0.5f, 2.0f)
+              else -> segSpeedMult
+            }
+            val speedAdjusted = if (abs(desiredStretch - 1.0f) >= 0.02f) {
+              VieNeuAudioDsp.timeStretch(samples, sampleRate, desiredStretch)
             } else {
               samples
             }
@@ -677,11 +688,12 @@ class NativeInferenceExecutor(private val context: Context) {
     audioPlayer: AudioStreamPlayer?,
     onProgress: (SynthesisProgress) -> Unit,
   ): NativeSynthesisOutput {
-    val pauseSegments = SpeechPauseParser.parse(text)
+    val directiveSegments = SpeechTagProcessor.parseSpeechSegments(text)
     val flatChunks = ArrayList<String>()
     val flatGaps = ArrayList<VieNeuGapType?>()
     val explicitPauseAfterMs = ArrayList<Int>()
-    for (seg in pauseSegments) {
+    val flatSpeedMultipliers = ArrayList<Float>()
+    for (seg in directiveSegments) {
       if (seg.text.isBlank()) {
         if (explicitPauseAfterMs.isNotEmpty() && seg.pauseAfterMs > 0) {
           explicitPauseAfterMs[explicitPauseAfterMs.lastIndex] += seg.pauseAfterMs
@@ -693,6 +705,7 @@ class NativeInferenceExecutor(private val context: Context) {
         flatChunks.add(ch)
         flatGaps.add(if (idx < subPlan.gaps.size) subPlan.gaps[idx] else null)
         explicitPauseAfterMs.add(if (idx == subPlan.chunks.lastIndex) seg.pauseAfterMs else 0)
+        flatSpeedMultipliers.add(seg.speedMultiplier)
       }
     }
     if (flatChunks.isEmpty()) {
@@ -724,6 +737,7 @@ class NativeInferenceExecutor(private val context: Context) {
           onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
+        val segSpeedMult = flatSpeedMultipliers.getOrElse(idx) { 1.0f }
         val rawWav = nano.infer(
           phones = phones,
           voice = voice,
@@ -737,8 +751,13 @@ class NativeInferenceExecutor(private val context: Context) {
           onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
+        val speedWav = if (abs(segSpeedMult - 1.0f) >= 0.02f) {
+          VieNeuAudioDsp.timeStretch(rawWav, sampleRate, segSpeedMult)
+        } else {
+          rawWav
+        }
 
-        val leveled = if (params.normalizeLoudness) AudioPostProcessor.normalizeLoudness(rawWav) else rawWav
+        val leveled = if (params.normalizeLoudness) AudioPostProcessor.normalizeLoudness(speedWav) else speedWav
         val scaled = if (params.volume == 1.0f) {
           leveled
         } else {
@@ -879,11 +898,12 @@ class NativeInferenceExecutor(private val context: Context) {
     audioPlayer: AudioStreamPlayer?,
     onProgress: (SynthesisProgress) -> Unit,
   ): NativeSynthesisOutput {
-    val pauseSegments = SpeechPauseParser.parse(text)
+    val directiveSegments = SpeechTagProcessor.parseSpeechSegments(text)
     val flatChunks = ArrayList<String>()
     val flatGaps = ArrayList<VieNeuGapType?>()
     val explicitPauseAfterMs = ArrayList<Int>()
-    for (seg in pauseSegments) {
+    val flatSpeedMultipliers = ArrayList<Float>()
+    for (seg in directiveSegments) {
       if (seg.text.isBlank()) {
         if (explicitPauseAfterMs.isNotEmpty() && seg.pauseAfterMs > 0) {
           explicitPauseAfterMs[explicitPauseAfterMs.lastIndex] += seg.pauseAfterMs
@@ -895,6 +915,7 @@ class NativeInferenceExecutor(private val context: Context) {
         flatChunks.add(ch)
         flatGaps.add(if (idx < subPlan.gaps.size) subPlan.gaps[idx] else null)
         explicitPauseAfterMs.add(if (idx == subPlan.chunks.lastIndex) seg.pauseAfterMs else 0)
+        flatSpeedMultipliers.add(seg.speedMultiplier)
       }
     }
     if (flatChunks.isEmpty()) {
@@ -927,6 +948,7 @@ class NativeInferenceExecutor(private val context: Context) {
           onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
+        val segSpeedMult = flatSpeedMultipliers.getOrElse(idx) { 1.0f }
         val rawWav = turbo.infer(
           phonemes = phones,
           voice = voice,
@@ -942,8 +964,13 @@ class NativeInferenceExecutor(private val context: Context) {
           onProgress(SynthesisProgress(idx + 1, flatChunks.size, backendLabel))
           continue
         }
+        val speedWav = if (abs(segSpeedMult - 1.0f) >= 0.02f) {
+          VieNeuAudioDsp.timeStretch(rawWav, sampleRate, segSpeedMult)
+        } else {
+          rawWav
+        }
 
-        val leveled = if (params.normalizeLoudness) AudioPostProcessor.normalizeLoudness(rawWav) else rawWav
+        val leveled = if (params.normalizeLoudness) AudioPostProcessor.normalizeLoudness(speedWav) else speedWav
         val scaled = if (params.volume == 1.0f) {
           leveled
         } else {
