@@ -54,6 +54,14 @@ data class TtsModelSpec(
 )
 
 @Serializable
+enum class VieNeuDialect {
+  AUTO,
+  NORTH,
+  CENTRAL,
+  SOUTH,
+}
+
+@Serializable
 data class VoiceProfile(
   val id: String,
   val modelId: String,
@@ -68,6 +76,7 @@ data class VoiceProfile(
   val isFavorite: Boolean = false,
   val presetKey: String? = null,
   val isCloned: Boolean = false,
+  val dialect: VieNeuDialect = VieNeuDialect.AUTO,
 )
 
 @Serializable
@@ -82,6 +91,7 @@ data class TtsSynthesisParams(
   val steps: Int = 16,
   val cfg: Float = 3.0f,
   val sway: Float = 0.0f,
+  val vieNeuDialect: VieNeuDialect = VieNeuDialect.AUTO,
 )
 
 data class TextChunk(

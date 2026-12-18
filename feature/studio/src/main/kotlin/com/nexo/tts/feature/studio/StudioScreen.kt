@@ -997,15 +997,31 @@ private fun StudioVoiceControlsCard(
             }
             EngineType.VIENEU_TURBO_ONNX -> {
               VieNeuTurboOnnxControls(
+                params = state.params,
                 clonedVoices = state.clonedVoices,
                 selectedVoiceId = state.selectedVoice.id,
                 isEnrollingVoice = state.isEnrollingVoice,
+                onUpdateParams = viewModel::onUpdateParams,
                 onPickAudioForCloning = onOpenVoiceCloning,
                 onSelectClonedVoice = viewModel::onSelectVoice,
                 onDeleteClonedVoice = viewModel::deleteClonedVoice,
               )
             }
             else -> {
+              if (state.selectedVoice.engine == EngineType.VIENEU_TURBO) {
+                VieNeuDialectSelector(
+                  selected = state.params.vieNeuDialect,
+                  onSelect = { viewModel.onUpdateParams(state.params.copy(vieNeuDialect = it)) },
+                )
+                VoiceParameterSliderRow(
+                  label = stringResource(R.string.control_noise_scale),
+                  valueText = String.format(Locale.US, "%.2f", state.params.noiseScale),
+                  value = state.params.noiseScale,
+                  valueRange = 0.1f..1.0f,
+                  step = 0.05f,
+                  onValueChange = { viewModel.onUpdateParams(state.params.copy(noiseScale = it)) },
+                )
+              }
               HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
               Row(
                 modifier = Modifier
@@ -1084,6 +1100,7 @@ private fun StudioVoiceControlsCard(
                   TtsSynthesisParams(
                     speakerId = state.selectedVoice.speakerId,
                     voicePresetKey = state.selectedVoice.presetKey,
+                    vieNeuDialect = state.selectedVoice.dialect,
                   ),
                 )
               },

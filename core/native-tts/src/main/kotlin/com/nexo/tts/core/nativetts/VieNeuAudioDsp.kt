@@ -181,6 +181,122 @@ object VieNeuAudioDsp {
     }
     return out
   }
+
+  /**
+   * Pitch-preserving WSOLA time-stretching for waveforms synthesized without native duration control.
+   * Uses a periodic Hann window (`w[i] + w[i + half] == 1`) with normalized cross-correlation
+   * alignment over a +/-10 ms search window so speech pitch and timbre remain natural.
+   */
+  fun timeStretch(wav: FloatArray, sampleRate: Int, speed: Float): FloatArray {
+    if (wav.isEmpty() || sampleRate <= 0) return wav
+    val rate = speed.coerceIn(0.5f, 2.0f)
+    if (abs(rate - 1.0f) < 0.02f) return wav
+
+    val rawWin = ((sampleRate * 40) / 1000).coerceAtLeast(64)
+    val win = if (rawWin % 2 == 0) rawWin else rawWin + 1
+    val hs = win / 2
+    if (wav.size < win + hs) {
+      val outLen = max(1, (wav.size / rate).toInt())
+      val out = FloatArray(outLen)
+      for (i in 0 until outLen) {
+        val pos = i * rate.toDouble()
+        val idx = floor(pos).toInt().coerceIn(0, wav.size - 1)
+        val frac = (pos - idx).toFloat()
+        val next = wav[min(wav.size - 1, idx + 1)]
+        out[i] = (wav[idx] * (1f - frac) + next * frac).coerceIn(-1f, 1f)
+      }
+      return out
+    }
+
+    val hann = FloatArray(win) { i ->
+      (0.5 - 0.5 * cos(2.0 * PI * i.toDouble() / win.toDouble())).toFloat()
+    }
+
+    val expectedOutLen = max(win, ceil(wav.size.toDouble() / rate.toDouble()).toInt())
+    val out = FloatArray(expectedOutLen + win)
+
+    // Copy initial synthesis window
+    for (i in 0 until win) {
+      out[i] = wav[i] * hann[i]
+    }
+
+    val ha = rate.toDouble() * hs.toDouble()
+    val searchMax = ((sampleRate * 10) / 1000).coerceAtLeast(16)
+    val coarseStep = if (sampleRate >= 32_000) 4 else 2
+
+    var frameIdx = 1
+    var outPos = hs
+    var maxWritten = win
+
+    while (true) {
+      val nominalIn = (frameIdx * ha).toInt()
+      if (nominalIn + hs >= wav.size) break
+
+      val minDelta = max(-searchMax, -nominalIn)
+      val maxDelta = min(searchMax, wav.size - win - nominalIn)
+      var bestDelta = 0
+
+      if (maxDelta > minDelta) {
+        fun corrAt(delta: Int): Double {
+          val candStart = nominalIn + delta
+          var num = 0.0
+          var normOut = 0.0
+          var normIn = 0.0
+          var k = 0
+          while (k < hs) {
+            val ov = out[outPos + k].toDouble()
+            val iv = wav[candStart + k].toDouble()
+            num += ov * iv
+            normOut += ov * ov
+            normIn += iv * iv
+            k += 2
+          }
+          val denom = sqrt(normOut * normIn)
+          return if (denom > 1e-9) num / denom else 0.0
+        }
+
+        var bestScore = Double.NEGATIVE_INFINITY
+        var bestCoarse = minDelta
+        var d = minDelta
+        while (d <= maxDelta) {
+          val s = corrAt(d)
+          if (s > bestScore) {
+            bestScore = s
+            bestCoarse = d
+          }
+          d += coarseStep
+        }
+        val fineLo = max(minDelta, bestCoarse - coarseStep)
+        val fineHi = min(maxDelta, bestCoarse + coarseStep)
+        bestDelta = bestCoarse
+        for (fd in fineLo..fineHi) {
+          val s = corrAt(fd)
+          if (s > bestScore) {
+            bestScore = s
+            bestDelta = fd
+          }
+        }
+      }
+
+      val srcStart = (nominalIn + bestDelta).coerceIn(0, max(0, wav.size - win))
+      val avail = min(win, wav.size - srcStart)
+      for (i in 0 until avail) {
+        out[outPos + i] += wav[srcStart + i] * hann[i]
+      }
+      maxWritten = max(maxWritten, outPos + avail)
+      outPos += hs
+      frameIdx++
+      if (outPos + win >= out.size) break
+    }
+
+    val finalLen = min(expectedOutLen, maxWritten).coerceAtLeast(1)
+    val result = FloatArray(finalLen)
+    for (i in 0 until finalLen) {
+      val s = out[i]
+      result[i] = if (s.isFinite()) s.coerceIn(-1f, 1f) else 0f
+    }
+    return result
+  }
 }
 
 /**

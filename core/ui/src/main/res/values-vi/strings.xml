@@ -85,13 +85,29 @@
     <string name="clone_gender_label">Phân loại giọng</string>
     <string name="clone_gender_neutral">Trung tính</string>
     <string name="clone_denoise_label">Lọc tạp âm mẫu thu (Denoiser)</string>
+    <string name="clone_denoise_hint">Nếu bản thu đã sạch (mic tốt/phòng yên tĩnh), hãy tắt Denoiser để giữ nguyên ngữ điệu và âm sắc tự nhiên.</string>
     <string name="clone_enrolling_progress">Đang trích xuất đặc trưng giọng nói…</string>
     <string name="clone_enrolled_notice">Đã lưu giọng nhân bản "%1$s"</string>
-    <string name="clone_missing_model_notice">Vui lòng tải VieNeu-TTS v3 Turbo (ONNX 48kHz) hoặc Nano trước khi nhân bản giọng.</string>
+    <string name="clone_missing_model_notice">Vui lòng tải VieNeu-TTS v3 Nano hoặc Turbo (ONNX 48kHz) trước khi nhân bản giọng.</string>
     <string name="clone_empty_list">Chưa có giọng nhân bản. Hãy chọn đoạn ghi âm sạch 3–30 giây (WAV/MP3/M4A).</string>
     <string name="clone_badge">Nhân bản</string>
+    <string name="clone_engine_label">Engine nhân bản giọng</string>
+    <string name="clone_engine_nano_title">VieNeu v3 Nano · 24kHz</string>
+    <string name="clone_engine_nano_desc">Giữ sát ngữ điệu, ngắt nghỉ và chất giọng vùng miền từ đoạn mẫu gốc.</string>
+    <string name="clone_engine_turbo_title">VieNeu v3 Turbo · 48kHz ONNX</string>
+    <string name="clone_engine_turbo_desc">Âm thanh 48kHz sắc nét + thẻ cảm xúc; dùng quy tắc IPA để đổi chất giọng vùng miền.</string>
+    <string name="clone_engine_recommended_badge">Giữ ngữ điệu tốt</string>
+    <string name="clone_engine_ready">Sẵn sàng</string>
+    <string name="clone_engine_missing">Chưa cài</string>
+    <string name="clone_ref_text_label">Nội dung mẫu thu (tùy chọn)</string>
+    <string name="clone_ref_text_hint">Câu chữ nói trong đoạn mẫu (lưu metadata / tương thích GGUF JSON)</string>
+    <string name="dialect_label">Chất giọng vùng miền (IPA)</string>
+    <string name="dialect_auto">Tự động / Mặc định</string>
+    <string name="dialect_north">Miền Bắc</string>
+    <string name="dialect_central">Miền Trung</string>
+    <string name="dialect_south">Miền Nam</string>
     <string name="turbo_onnx_info_label">VieNeu-TTS v3 Turbo 48kHz · ONNX FP32 + MOSS</string>
-    <string name="turbo_onnx_emotion_hint">Hỗ trợ 25 giọng mẫu cài sẵn, Voice Cloning ngoại tuyến (mẫu ≤8 giây) và thẻ cảm xúc [cười], [thở dài], [hắng giọng].</string>
+    <string name="turbo_onnx_emotion_hint">Hỗ trợ 25 giọng mẫu cài sẵn, Voice Cloning ngoại tuyến (mẫu ≤8 giây), chỉnh giọng Bắc/Trung/Nam và thẻ cảm xúc [cười], [thở dài], [hắng giọng].</string>
 
     <!-- Bộ chọn giọng -->
     <string name="picker_title">Chọn giọng đọc</string>

@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nexo.tts.core.model.TtsSynthesisParams
+import com.nexo.tts.core.model.VieNeuDialect
 import com.nexo.tts.core.model.VoiceProfile
 import com.nexo.tts.core.ui.R
 import com.nexo.tts.core.ui.components.VoiceParameterSliderRow
@@ -115,11 +117,52 @@ internal fun VieNeuNanoControls(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun VieNeuDialectSelector(
+  selected: VieNeuDialect,
+  onSelect: (VieNeuDialect) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Text(
+      text = stringResource(R.string.dialect_label),
+      style = MaterialTheme.typography.bodyMedium,
+    )
+    val options = listOf(
+      VieNeuDialect.AUTO to R.string.dialect_auto,
+      VieNeuDialect.NORTH to R.string.dialect_north,
+      VieNeuDialect.CENTRAL to R.string.dialect_central,
+      VieNeuDialect.SOUTH to R.string.dialect_south,
+    )
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      options.forEach { (dialect, labelRes) ->
+        FilterChip(
+          selected = selected == dialect,
+          onClick = { onSelect(dialect) },
+          label = { Text(stringResource(labelRes)) },
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("vieneu_dialect_${dialect.name.lowercase(Locale.ROOT)}"),
+        )
+      }
+    }
+  }
+}
+
 @Composable
 internal fun VieNeuTurboOnnxControls(
+  params: TtsSynthesisParams,
   clonedVoices: List<VoiceProfile>,
   selectedVoiceId: String,
   isEnrollingVoice: Boolean,
+  onUpdateParams: (TtsSynthesisParams) -> Unit,
   onPickAudioForCloning: () -> Unit,
   onSelectClonedVoice: (VoiceProfile) -> Unit,
   onDeleteClonedVoice: (VoiceProfile) -> Unit,
@@ -147,6 +190,20 @@ internal fun VieNeuTurboOnnxControls(
         )
       }
     }
+
+    VieNeuDialectSelector(
+      selected = params.vieNeuDialect,
+      onSelect = { onUpdateParams(params.copy(vieNeuDialect = it)) },
+    )
+
+    VoiceParameterSliderRow(
+      label = stringResource(R.string.control_noise_scale),
+      valueText = String.format(Locale.US, "%.2f", params.noiseScale),
+      value = params.noiseScale,
+      valueRange = 0.1f..1.0f,
+      step = 0.05f,
+      onValueChange = { onUpdateParams(params.copy(noiseScale = it)) },
+    )
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

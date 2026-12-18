@@ -11,15 +11,18 @@ import com.nexo.tts.core.model.EngineType
 import com.nexo.tts.core.model.LocalAccelerationPolicy
 import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.TextChunker
+import com.nexo.tts.core.model.VieNeuDialect
 import com.nexo.tts.core.nativetts.NativeAudioSink
 import com.nexo.tts.core.nativetts.NativeTtsBridge
 import com.nexo.tts.core.nativetts.SeaG2pPhonemizer
 import com.nexo.tts.core.nativetts.SeaViNormalizer
+import com.nexo.tts.core.nativetts.VieNeuAudioDsp
 import com.nexo.tts.core.nativetts.VieNeuChunker
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -85,10 +88,16 @@ class NexoSystemTtsService : TextToSpeechService() {
     if (modelSpec.engine == EngineType.VIENEU_NANO || modelSpec.engine == EngineType.VIENEU_TURBO_ONNX) {
       val rate = modelSpec.sampleRateHz
       callback.start(rate, AudioFormat.ENCODING_PCM_16BIT, 1)
+      val runtimeDialect = if (settings.synthesisParams.vieNeuDialect != VieNeuDialect.AUTO) {
+        settings.synthesisParams.vieNeuDialect
+      } else {
+        voice.dialect
+      }
       val runtimeParams = settings.synthesisParams.copy(
         speed = speed,
         speakerId = voice.speakerId,
         voicePresetKey = voice.presetKey ?: settings.synthesisParams.voicePresetKey,
+        vieNeuDialect = runtimeDialect,
       )
       val res = runCatching {
         runBlocking {
@@ -187,7 +196,8 @@ class NexoSystemTtsService : TextToSpeechService() {
       }
       val plan = VieNeuChunker.normalizeToChunksWithGaps(effectiveText, maxChars = 160)
       plan.chunks.mapIndexedNotNull { idx, rawChunk ->
-        val prepared = phonemizer?.phonemizeChunk(rawChunk) ?: SeaViNormalizer.normalize(rawChunk)
+        val prepared = phonemizer?.phonemizeChunk(rawChunk, settings.synthesisParams.vieNeuDialect)
+          ?: SeaViNormalizer.normalize(rawChunk)
         prepared.trim().takeIf { it.isNotEmpty() }?.let {
           com.nexo.tts.core.model.TextChunk(
             index = idx,
@@ -211,9 +221,14 @@ class NexoSystemTtsService : TextToSpeechService() {
         sink = object : NativeAudioSink {
           override fun onPcmChunk(samples: FloatArray, sampleRate: Int): Boolean {
             if (stopped) return false
-            val pcmBytes = ByteArray(samples.size * 2)
+            val adjusted = if (modelSpec.engine == EngineType.VIENEU_TURBO && abs(speed - 1.0f) >= 0.02f) {
+              VieNeuAudioDsp.timeStretch(samples, sampleRate, speed)
+            } else {
+              samples
+            }
+            val pcmBytes = ByteArray(adjusted.size * 2)
             val bb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in samples) {
+            for (s in adjusted) {
               bb.putShort((s.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
             }
             val maxChunk = callback.maxBufferSize

@@ -23,6 +23,7 @@ import com.nexo.tts.core.model.SynthesisState
 import com.nexo.tts.core.model.TokenEstimate
 import com.nexo.tts.core.model.TokenEstimator
 import com.nexo.tts.core.model.TtsSynthesisParams
+import com.nexo.tts.core.model.VieNeuDialect
 import com.nexo.tts.core.model.VoiceProfile
 import com.nexo.tts.core.nativetts.AudioStreamPlayer
 import com.nexo.tts.core.nativetts.NativeInferenceExecutor
@@ -194,6 +195,7 @@ class StudioViewModel(
         latestSettings.synthesisParams.copy(
           speakerId = voice.speakerId,
           voicePresetKey = voice.presetKey,
+          vieNeuDialect = voice.dialect,
         ),
       )
     }
@@ -219,6 +221,9 @@ class StudioViewModel(
     denoise: Boolean,
     successTemplate: String,
     missingModelMessage: String,
+    targetModelId: String? = null,
+    dialect: VieNeuDialect = VieNeuDialect.AUTO,
+    refText: String = "",
   ) {
     val cleanName = voiceName.trim()
     if (cleanName.isEmpty()) return
@@ -229,23 +234,24 @@ class StudioViewModel(
     val turboInstalled = modelRepository.isModelInstalled(turboId)
     val nanoInstalled = modelRepository.isModelInstalled(nanoId)
 
-    val targetModelId = when {
-      selectedEngine == EngineType.VIENEU_TURBO_ONNX -> turboId
-      selectedEngine == EngineType.VIENEU_NANO -> nanoId
-      turboInstalled -> turboId
+    val resolvedTargetId = when {
+      targetModelId == nanoId || targetModelId == turboId -> targetModelId
+      selectedEngine == EngineType.VIENEU_NANO && nanoInstalled -> nanoId
       nanoInstalled -> nanoId
-      else -> turboId
+      selectedEngine == EngineType.VIENEU_TURBO_ONNX && turboInstalled -> turboId
+      turboInstalled -> turboId
+      else -> nanoId
     }
 
-    val paths = modelRepository.resolvePaths(targetModelId)
-    if (paths == null || !modelRepository.isModelInstalled(targetModelId)) {
+    val paths = modelRepository.resolvePaths(resolvedTargetId)
+    if (paths == null || !modelRepository.isModelInstalled(resolvedTargetId)) {
       snackbarFlow.value = missingModelMessage
       return
     }
     viewModelScope.launch {
       isEnrollingVoiceFlow.value = true
       try {
-        val (newVoiceId, newPresetKey, savedName) = if (targetModelId == turboId) {
+        val (newVoiceId, newPresetKey, savedName) = if (resolvedTargetId == turboId) {
           val record = inferenceExecutor.enrollVieNeuTurboVoice(
             modelDir = paths.modelDir,
             audioUri = audioUri,
@@ -253,6 +259,8 @@ class StudioViewModel(
             gender = gender,
             denoise = denoise,
             cloningDir = modelRepository.voiceCloningRefDir(),
+            refText = refText.trim(),
+            dialect = dialect,
           )
           Triple("clone_turbo_${record.id}", "clone_turbo:${record.id}", record.name)
         } else {
@@ -274,6 +282,7 @@ class StudioViewModel(
           latestSettings.synthesisParams.copy(
             speakerId = 0,
             voicePresetKey = newPresetKey,
+            vieNeuDialect = if (resolvedTargetId == turboId) dialect else VieNeuDialect.AUTO,
           ),
         )
         snackbarFlow.value = String.format(successTemplate, savedName)

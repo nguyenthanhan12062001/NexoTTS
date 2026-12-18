@@ -1,5 +1,6 @@
 package com.nexo.tts.core.nativetts
 
+import com.nexo.tts.core.model.VieNeuDialect
 import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -53,16 +54,17 @@ class SeaG2pPhonemizer(
    * Sanitizes Unicode, folds non-Vietnamese foreign Latin letters, and runs `sea-g2p` phonemization
    * on a chunk that may contain `<|emotion_k|>` and `<en>...</en>` tags.
    */
-  fun phonemizeChunk(chunkText: String): String {
+  fun phonemizeChunk(chunkText: String, dialect: VieNeuDialect = VieNeuDialect.AUTO): String {
     val prepared = foldForeignLetters(sanitizeUnicode(chunkText))
     if (prepared.isBlank()) return ""
-    return phonemize(prepared)
+    return phonemize(prepared, dialect)
   }
 
   /**
-   * Direct port of `G2PEngine::phonemize` from `sea-g2p/src/g2p/mod.rs`.
+   * Direct port of `G2PEngine::phonemize` from `sea-g2p/src/g2p/mod.rs` with optional
+   * Vietnamese regional dialect IPA adaptation verified against `tokenizer_v3_turbo.json`.
    */
-  fun phonemize(text: String): String {
+  fun phonemize(text: String, dialect: VieNeuDialect = VieNeuDialect.AUTO): String {
     if (text.isBlank()) return ""
     val normalizedApos = if (text.indexOf('\u2019') >= 0 || text.indexOf('\u2018') >= 0) {
       text.replace('\u2019', '\'').replace('\u2018', '\'')
@@ -209,7 +211,13 @@ class SeaG2pPhonemizer(
             val lw = t.content.lowercase()
             segmentOov(lw, t.lang) ?: charFallback(t.content, t.lang)
           }
-          result.add(phone.trim())
+          val rawPhone = phone.trim()
+          val adapted = if (dialect != VieNeuDialect.AUTO && t.lang == LANG_VI && !t.isExplicitEn) {
+            applyVietnameseDialect(t.content.lowercase(), rawPhone, dialect)
+          } else {
+            rawPhone
+          }
+          result.add(adapted)
         }
       }
     }
@@ -552,6 +560,32 @@ class SeaG2pPhonemizer(
       "aàảãáạăằẳẵắặâầẩẫấậbcdđeèẻẽéẹêềểễếệfghiìỉĩíịjklmnoòỏõóọôồổỗốộơờởỡớợpqrstuùủũúụưừửữứựvwxyỳỷỹýỵz" +
         "AÀẢÃÁẠĂẰẲẴẮẶÂẦẨẪẤẬBCDĐEÈẺẼÉẸÊỀỂỄẾỆFGHIÌỈĨÍỊJKLMNOÒỎÕÓỌÔỒỔỖỐỘƠỜỞỠỚỢPQRSTUÙỦŨÚỤƯỪỬỮỨỰVWXYỲỶỸÝỴZ"
       ).toSet()
+
+    /**
+     * Adapts Northern `sea_g2p.bin` IPA syllables to Southern or Central pronunciation using only
+     * IPA symbols verified present in `tokenizer_v3_turbo.json` (`j`, `ɹ`, `ɾ`, `ʃ`, `4`).
+     */
+    internal fun applyVietnameseDialect(wordLower: String, ipa: String, dialect: VieNeuDialect): String {
+      if (dialect == VieNeuDialect.AUTO || dialect == VieNeuDialect.NORTH || ipa.isEmpty()) {
+        return ipa
+      }
+      var adapted = ipa
+      if (adapted.startsWith("z")) {
+        if ((wordLower.startsWith("d") && !wordLower.startsWith("đ")) || wordLower.startsWith("gi")) {
+          adapted = "j" + adapted.substring(1)
+        } else if (wordLower.startsWith("r")) {
+          val rPhone = if (dialect == VieNeuDialect.CENTRAL) "ɾ" else "ɹ"
+          adapted = rPhone + adapted.substring(1)
+        }
+      } else if (adapted.startsWith("s") && wordLower.startsWith("s")) {
+        adapted = "ʃ" + adapted.substring(1)
+      }
+
+      if (wordLower.none { it in '0'..'9' } && adapted.indexOf('6') >= 0) {
+        adapted = adapted.replace('6', '4')
+      }
+      return adapted
+    }
 
     private val irreducibleLatinFold: Map<Char, String> = mapOf(
       'ß' to "ss", 'ẞ' to "SS",

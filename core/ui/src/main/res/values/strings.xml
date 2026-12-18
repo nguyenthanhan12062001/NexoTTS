@@ -85,13 +85,29 @@
     <string name="clone_gender_label">Voice type</string>
     <string name="clone_gender_neutral">Neutral</string>
     <string name="clone_denoise_label">Clean background noise (Denoiser)</string>
+    <string name="clone_denoise_hint">Turn off for clean studio/mic recordings to preserve breathiness, tone, and subtle prosody.</string>
     <string name="clone_enrolling_progress">Extracting speaker &amp; style embeddings…</string>
     <string name="clone_enrolled_notice">Saved cloned voice "%1$s"</string>
-    <string name="clone_missing_model_notice">Please install VieNeu-TTS v3 Turbo (48kHz ONNX) or Nano first to enroll voices.</string>
+    <string name="clone_missing_model_notice">Please install VieNeu-TTS v3 Nano or Turbo (48kHz ONNX) first to enroll voices.</string>
     <string name="clone_empty_list">No cloned voices yet. Pick a clean 3–30s voice clip (WAV/MP3/M4A).</string>
     <string name="clone_badge">Clone</string>
+    <string name="clone_engine_label">Target cloning engine</string>
+    <string name="clone_engine_nano_title">VieNeu v3 Nano · 24kHz</string>
+    <string name="clone_engine_nano_desc">Best for preserving accent, natural pauses, and speaker prosody from audio.</string>
+    <string name="clone_engine_turbo_title">VieNeu v3 Turbo · 48kHz ONNX</string>
+    <string name="clone_engine_turbo_desc">Ultra-crisp 48kHz output + emotion tags; uses IPA dialect rules for regional accent.</string>
+    <string name="clone_engine_recommended_badge">Preserves prosody</string>
+    <string name="clone_engine_ready">Ready</string>
+    <string name="clone_engine_missing">Not installed</string>
+    <string name="clone_ref_text_label">Sample transcript (optional)</string>
+    <string name="clone_ref_text_hint">Exact words spoken in the sample (saved as metadata / GGUF JSON reference)</string>
+    <string name="dialect_label">Vietnamese regional accent (IPA)</string>
+    <string name="dialect_auto">Auto / Default</string>
+    <string name="dialect_north">Northern</string>
+    <string name="dialect_central">Central</string>
+    <string name="dialect_south">Southern</string>
     <string name="turbo_onnx_info_label">VieNeu-TTS v3 Turbo 48kHz · ONNX FP32 + MOSS</string>
-    <string name="turbo_onnx_emotion_hint">Supports 25 curated presets, offline Voice Cloning (≤8s ref), and emotion cues like [cười], [thở dài], [hắng giọng].</string>
+    <string name="turbo_onnx_emotion_hint">Supports 25 curated presets, offline Voice Cloning (≤8s ref), regional IPA dialect, and emotion cues like [cười], [thở dài], [hắng giọng].</string>
 
     <!-- Voice Picker -->
     <string name="picker_title">Choose voice</string>

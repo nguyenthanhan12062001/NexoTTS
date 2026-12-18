@@ -11,8 +11,10 @@ import com.nexo.tts.core.model.PronunciationRuleApplier
 import com.nexo.tts.core.model.TextChunker
 import com.nexo.tts.core.model.TtsModelSpec
 import com.nexo.tts.core.model.TtsSynthesisParams
+import com.nexo.tts.core.model.VieNeuDialect
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -241,6 +243,8 @@ class NativeInferenceExecutor(private val context: Context) {
     gender: String,
     denoise: Boolean,
     cloningDir: File,
+    refText: String = "",
+    dialect: VieNeuDialect = VieNeuDialect.AUTO,
   ): ClonedTurboVoiceRecord = withContext(inferenceDispatcher) {
     val hw = cachedHardware ?: NativeTtsBridge.probeHardware(context).also { cachedHardware = it }
     val decoded = AudioSampleDecoder.decodeAndPreclean(context, audioUri, maxSeconds = 12f)
@@ -253,6 +257,8 @@ class NativeInferenceExecutor(private val context: Context) {
       speakerEmb = spk,
       codes = codes.orEmpty(),
       description = if (denoise) "Turbo 48kHz · Cloning + Denoise" else "Turbo 48kHz · Voice Cloning",
+      refText = refText,
+      dialect = dialect,
     )
   }
 
@@ -305,6 +311,13 @@ class NativeInferenceExecutor(private val context: Context) {
     releaseTurboLocked()
 
     val isTurbo = model.engine == EngineType.VIENEU_TURBO
+    val rawRefPath = params.referenceAudioPath?.trim().orEmpty()
+    if (isTurbo && rawRefPath.isNotEmpty() && !rawRefPath.endsWith(".json", ignoreCase = true)) {
+      throw IllegalStateException(
+        "VieNeu GGUF chỉ hỗ trợ nhân bản giọng qua tệp .json (ref_codes + ref_text). Hãy chọn VieNeu Nano hoặc Turbo ONNX để nhân bản từ WAV/MP3.",
+      )
+    }
+
     val turboPhonemizer: SeaG2pPhonemizer? = if (isTurbo) {
       val codec = paths.codecFile
       if (codec == null || !codec.isFile || codec.length() < 4096L) {
@@ -335,7 +348,8 @@ class NativeInferenceExecutor(private val context: Context) {
     val turboGaps = ArrayList<VieNeuGapType?>()
     val chunks = if (turboPlan != null) {
       turboPlan.chunks.mapIndexedNotNull { idx, rawChunk ->
-        val prepared = turboPhonemizer?.phonemizeChunk(rawChunk) ?: SeaViNormalizer.normalize(rawChunk)
+        val prepared = turboPhonemizer?.phonemizeChunk(rawChunk, params.vieNeuDialect)
+          ?: SeaViNormalizer.normalize(rawChunk)
         prepared.trim().takeIf { it.isNotEmpty() }?.let {
           turboGaps.add(turboPlan.gaps.getOrNull(idx))
           com.nexo.tts.core.model.TextChunk(
@@ -431,8 +445,13 @@ class NativeInferenceExecutor(private val context: Context) {
           override fun onPcmChunk(samples: FloatArray, sampleRate: Int): Boolean {
             detectedSampleRate = sampleRate
             audioEmitted = true
-            val scaled = if (params.volume == 1.0f) samples else FloatArray(samples.size) { i ->
-              (samples[i] * params.volume).coerceIn(-1f, 1f)
+            val speedAdjusted = if (isTurbo && abs(params.speed - 1.0f) >= 0.02f) {
+              VieNeuAudioDsp.timeStretch(samples, sampleRate, params.speed)
+            } else {
+              samples
+            }
+            val scaled = if (params.volume == 1.0f) speedAdjusted else FloatArray(speedAdjusted.size) { i ->
+              (speedAdjusted[i] * params.volume).coerceIn(-1f, 1f)
             }
             if (isTurbo && !gapEmittedForChunk && prevTurboPcm != null && gapBeforeThisChunkSec > 0f) {
               gapEmittedForChunk = true
@@ -679,6 +698,12 @@ class NativeInferenceExecutor(private val context: Context) {
 
     val (turbo, phonemizer) = getOrInitTurboLocked(paths.modelDir, hw.recommendedThreads)
     val voice = resolveTurboVoiceLocked(turbo, params, paths.modelDir)
+    val effectiveDialect = if (params.vieNeuDialect != VieNeuDialect.AUTO) {
+      params.vieNeuDialect
+    } else {
+      voice.dialect
+    }
+    val temperature = noiseScaleToTurboTemperature(params.noiseScale)
     val sampleRate = turbo.sampleRate
     val backendLabel = "ONNX FP32 CPU (${hw.recommendedThreads}T) · MOSS 48kHz"
     val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
@@ -691,7 +716,7 @@ class NativeInferenceExecutor(private val context: Context) {
     try {
       for ((idx, chunkText) in plan.chunks.withIndex()) {
         onProgress(SynthesisProgress(idx, plan.chunks.size, backendLabel))
-        val phones = phonemizer.phonemizeChunk(chunkText)
+        val phones = phonemizer.phonemizeChunk(chunkText, effectiveDialect)
         if (phones.isBlank()) {
           onProgress(SynthesisProgress(idx + 1, plan.chunks.size, backendLabel))
           continue
@@ -699,6 +724,8 @@ class NativeInferenceExecutor(private val context: Context) {
         val rawWav = turbo.infer(
           phonemes = phones,
           voice = voice,
+          temperature = temperature,
+          speed = params.speed,
           seed = 1234L + idx,
         )
         if (rawWav.isEmpty()) {
@@ -769,16 +796,24 @@ class NativeInferenceExecutor(private val context: Context) {
 
     val (turbo, phonemizer) = getOrInitTurboLocked(paths.modelDir, hw.recommendedThreads)
     val voice = resolveTurboVoiceLocked(turbo, params, paths.modelDir)
+    val effectiveDialect = if (params.vieNeuDialect != VieNeuDialect.AUTO) {
+      params.vieNeuDialect
+    } else {
+      voice.dialect
+    }
+    val temperature = noiseScaleToTurboTemperature(params.noiseScale)
     val sampleRate = turbo.sampleRate
     val pauseScale = if (params.pauseMs <= 0) 0f else (params.pauseMs / 220f).coerceIn(0.35f, 2.5f)
     var prevChunkWav: FloatArray? = null
 
     for ((idx, chunkText) in plan.chunks.withIndex()) {
-      val phones = phonemizer.phonemizeChunk(chunkText)
+      val phones = phonemizer.phonemizeChunk(chunkText, effectiveDialect)
       if (phones.isBlank()) continue
       val rawWav = turbo.infer(
         phonemes = phones,
         voice = voice,
+        temperature = temperature,
+        speed = params.speed,
         seed = 1234L + idx,
       )
       if (rawWav.isEmpty()) continue
@@ -791,6 +826,16 @@ class NativeInferenceExecutor(private val context: Context) {
       }
       prevChunkWav = rawWav
       if (!onChunk(rawWav, sampleRate)) break
+    }
+  }
+
+  private fun noiseScaleToTurboTemperature(noiseScale: Float): Float {
+    val clamped = noiseScale.coerceIn(0.1f, 1.0f)
+    return if (clamped <= 0.667f) {
+      0.45f + ((clamped - 0.1f) / (0.667f - 0.1f)) * (VieNeuTurboOnnxEngine.DEFAULT_TEMPERATURE - 0.45f)
+    } else {
+      VieNeuTurboOnnxEngine.DEFAULT_TEMPERATURE +
+        ((clamped - 0.667f) / (1.0f - 0.667f)) * (1.00f - VieNeuTurboOnnxEngine.DEFAULT_TEMPERATURE)
     }
   }
 }

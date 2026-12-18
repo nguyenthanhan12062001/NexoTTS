@@ -289,6 +289,7 @@ class VieNeuTurboOnnxEngine(
     repetitionWindow: Int = RepetitionHistory.DEFAULT_REP_WINDOW,
     maxNewFrames: Int = DEFAULT_MAX_NEW_FRAMES,
     frameCap: Boolean = true,
+    speed: Float = 1.0f,
     seed: Long = 1234L,
   ): FloatArray = synchronized(inferenceLock) {
     check(!released) { "VieNeuTurboOnnxEngine đã bị giải phóng." }
@@ -360,7 +361,12 @@ class VieNeuTurboOnnxEngine(
     for (i in bestWav.indices) {
       bestWav[i] = bestWav[i].coerceIn(-1f, 1f)
     }
-    return@synchronized VieNeuAudioDsp.trimAndFade(bestWav, sampleRate)
+    val trimmed = VieNeuAudioDsp.trimAndFade(bestWav, sampleRate)
+    return@synchronized if (kotlin.math.abs(speed - 1.0f) >= 0.02f) {
+      VieNeuAudioDsp.timeStretch(trimmed, sampleRate, speed)
+    } else {
+      trimmed
+    }
   }
 
   private fun computeSpeakerAnchor(speakerEmb: FloatArray): FloatArray? {
